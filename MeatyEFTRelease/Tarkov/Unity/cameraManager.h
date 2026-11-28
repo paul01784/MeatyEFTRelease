@@ -126,7 +126,7 @@ private:
 
     [[nodiscard]] std::uint64_t resolveAllCamerasGlobal();
     [[nodiscard]] bool resolveCameras();
-    [[nodiscard]] bool resolveCamerasFromAllCameras(std::uint64_t& fps, std::uint64_t& optic);
+    [[nodiscard]] bool resolveCamerasFromAllCameras(std::uint64_t& fps, std::uint64_t& optic, std::uint64_t managedFpsHint = 0);
 
     [[nodiscard]] bool updateFrame(std::uint64_t localPwa, bool isAds, std::uint64_t currentOpticSight, std::uint64_t localPlayer, std::chrono::steady_clock::time_point now);
 
@@ -185,6 +185,7 @@ private:
     std::chrono::steady_clock::time_point m_lastAllCamerasResolve{};
 
     bool m_usedAllCamerasOffset = false;
+    bool m_allCamerasDmaRefreshAttempted = false;
     bool m_fpsFromAllCameras = false;
     bool m_opticFromAllCameras = false;
     bool m_lastAds = false;

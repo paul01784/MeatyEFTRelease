@@ -267,6 +267,7 @@ void CameraManager::reset()
     m_lastViewMatrixResolve = {};
     m_lastAllCamerasResolve = {};
     m_usedAllCamerasOffset = false;
+    m_allCamerasDmaRefreshAttempted = false;
     m_fpsFromAllCameras = false;
     m_opticFromAllCameras = false;
     m_lastAds = false;
@@ -287,31 +288,38 @@ bool CameraManager::readCameraList(std::uint64_t globalAddress, CameraListView& 
 {
     list = {};
 
-    const auto readLayout = [&](std::uint64_t container)
+    const auto readLayout = [&](std::uint64_t container, bool preferUnityNativeLayout)
     {
         std::uint64_t items = 0;
         std::int32_t count32 = 0;
         std::uint64_t count64 = 0;
-        std::uint64_t alternateCount64 = 0;
+        std::uint64_t nativeCount64 = 0;
         if (!readPointer(container, items))
             return false;
 
         const bool count32Valid = readUncached(container + 0x8, count32) && count32 > 0 && count32 <= kMaxCameraCount;
         const bool count64Valid = readUncached(container + 0x8, count64) && count64 > 0 && count64 <= kMaxCameraCount;
-        const bool alternateCountValid = readUncached(container + 0x10, alternateCount64) && alternateCount64 > 0 && alternateCount64 <= kMaxCameraCount;
-        if (!count32Valid && !count64Valid && !alternateCountValid)
+        const bool nativeCountValid = readUncached(container + 0x10, nativeCount64) && nativeCount64 > 0 && nativeCount64 <= kMaxCameraCount;
+        if (!count32Valid && !count64Valid && !nativeCountValid)
             return false;
 
         list.items = items;
-        list.count = count32Valid ? count32 : static_cast<int>(count64Valid ? count64 : alternateCount64);
+        if (preferUnityNativeLayout && nativeCountValid)
+            list.count = static_cast<int>(nativeCount64);
+        else if (count32Valid)
+            list.count = count32;
+        else if (count64Valid)
+            list.count = static_cast<int>(count64);
+        else
+            list.count = static_cast<int>(nativeCount64);
         return true;
     };
 
     std::uint64_t indirectContainer = 0;
-    if (readPointer(globalAddress, indirectContainer) && indirectContainer != globalAddress && readLayout(indirectContainer))
+    if (readPointer(globalAddress, indirectContainer) && indirectContainer != globalAddress && readLayout(indirectContainer, true))
         return true;
 
-    return readLayout(globalAddress);
+    return readLayout(globalAddress, false);
 }
 
 std::uint64_t CameraManager::resolveAllCamerasGlobal()
@@ -335,6 +343,23 @@ std::uint64_t CameraManager::resolveAllCamerasGlobal()
     }
 
     m_lastBootstrapFailure = "AllCameras container/count is unreadable at UnityPlayer.dll + configured RVA";
+    std::uint64_t slotValue = 0;
+    const bool slotReadable = readUncached(hardcoded, slotValue);
+    std::ostringstream cameraDump;
+    cameraDump
+        << "AllCameras scan\n"
+        << "UnityPlayer base: 0x" << std::hex << m_unityPlayerBase << '\n'
+        << "AllCameras RVA: 0x" << UnityOffsets::AllCamera << '\n'
+        << "AllCameras global: 0x" << hardcoded << '\n'
+        << "Slot readable: " << (slotReadable ? "yes" : "no") << '\n'
+        << "Slot value: 0x" << slotValue << std::dec << '\n'
+        << "Status: " << m_lastBootstrapFailure << '\n';
+    const std::string cameraListDump = cameraDump.str();
+    if (cameraListDump != m_lastCameraListDump)
+    {
+        saveCameraListDump(cameraListDump);
+        m_lastCameraListDump = cameraListDump;
+    }
     return 0;
 }
 
@@ -498,8 +523,10 @@ std::uint64_t CameraManager::resolveViewMatrixAddress(std::uint64_t camera, bool
     return 0;
 }
 
-bool CameraManager::resolveCamerasFromAllCameras(std::uint64_t& fps, std::uint64_t& optic)
+bool CameraManager::resolveCamerasFromAllCameras(std::uint64_t& fps, std::uint64_t& optic, std::uint64_t managedFpsHint)
 {
+    m_viewMatrixOffset = static_cast<std::uint32_t>(UnityOffsets::Camera_ViewMatrixOffset);
+
     fps = m_allCamerasFpsCamera;
     optic = m_allCamerasOpticCamera;
 
@@ -508,6 +535,17 @@ bool CameraManager::resolveCamerasFromAllCameras(std::uint64_t& fps, std::uint64
         (now - m_lastAllCamerasResolve) < kAllCamerasRetryInterval)
         return validPointer(fps) || validPointer(optic);
     m_lastAllCamerasResolve = now;
+
+    if (!m_allCamerasDmaRefreshAttempted)
+    {
+        m_allCamerasDmaRefreshAttempted = true;
+        const bool refreshSucceeded = mem.RefreshProcessInformationNow();
+        mem.RefreshTarkovPointerSnapshot();
+        if (refreshSucceeded)
+            LOGS.logInfo("[CAMERA MANAGER] Full DMA refresh completed before AllCameras scan");
+        else
+            LOGS.logWarn("[CAMERA MANAGER] Full DMA refresh failed before AllCameras scan");
+    }
 
     if (!validPointer(m_allCamerasGlobal))
     {
@@ -540,19 +578,15 @@ bool CameraManager::resolveCamerasFromAllCameras(std::uint64_t& fps, std::uint64
         << "AllCameras global: 0x" << m_allCamerasGlobal << '\n'
         << "Items: 0x" << list.items << std::dec << '\n'
         << "Count: " << count << '\n'
-        << "Expected FPS: FPS Camera RS\n"
-        << "Expected optic: GameplayCameraOptic(Clone)\n\n";
+        << "Managed FPS hint: 0x" << std::hex << managedFpsHint << std::dec << '\n'
+        << "View matrix offset: 0x" << std::hex << m_viewMatrixOffset << std::dec << '\n'
+        << "Matches:\n";
 
     for (int index = 0; index < count; ++index)
     {
         std::uint64_t camera = 0;
         if (!readPointer(list.items + static_cast<std::uint64_t>(index) * sizeof(std::uint64_t), camera))
-        {
-            cameraDump
-                << '[' << std::setw(3) << std::setfill('0') << index
-                << "] camera=<unreadable>\n";
             continue;
-        }
 
         const std::string name = readCameraName(camera);
         if (!name.empty() && cameraNames.size() < 384)
@@ -562,18 +596,22 @@ bool CameraManager::resolveCamerasFromAllCameras(std::uint64_t& fps, std::uint64
             cameraNames += name;
         }
 
-        const bool isFps = name == "FPS Camera RS" || (containsInsensitive(name, "FPS") && containsInsensitive(name, "Camera"));
+        const bool isManagedFps = validPointer(managedFpsHint) && camera == managedFpsHint;
+        const bool isFps = isManagedFps || name == "FPS Camera RS" || (containsInsensitive(name, "FPS") && containsInsensitive(name, "Camera"));
         const bool isOptic = name == "GameplayCameraOptic(Clone)" ||
             ((containsInsensitive(name, "Optic") || containsInsensitive(name, "BaseOptic")) && containsInsensitive(name, "Camera"));
-        const std::uint64_t matrixAddress = resolveViewMatrixAddress(camera, isOptic);
+        const std::uint64_t matrixAddress = resolveViewMatrixAddress(camera, true);
 
-        cameraDump
-            << '[' << std::setw(3) << std::setfill('0') << index << "] camera=0x"
-            << std::hex << camera
-            << " matrix=0x" << matrixAddress << std::dec
-            << " matrix_valid=" << (validPointer(matrixAddress) ? "yes" : "no")
-            << " match=" << (isFps ? "fps" : (isOptic ? "optic" : "other"))
-            << " name=\"" << (name.empty() ? "<unreadable>" : name) << "\"\n";
+        if (isFps || isOptic)
+        {
+            cameraDump
+                << '[' << std::setw(3) << std::setfill('0') << index << "] camera=0x"
+                << std::hex << camera
+                << " matrix=0x" << matrixAddress << std::dec
+                << " valid=" << (validPointer(matrixAddress) ? "yes" : "no")
+                << " type=" << (isManagedFps ? "managed-fps" : (isFps ? "fps" : "optic"))
+                << " name=\"" << (name.empty() ? "<unreadable>" : name) << "\"\n";
+        }
 
         if (!namedFps && isFps)
             namedFps = camera;
@@ -611,7 +649,7 @@ bool CameraManager::resolveCamerasFromAllCameras(std::uint64_t& fps, std::uint64
     if (validPointer(foundFps))
     {
         m_allCamerasFpsCamera = foundFps;
-        m_allCamerasFpsViewMatrixAddress = resolveViewMatrixAddress(foundFps);
+        m_allCamerasFpsViewMatrixAddress = resolveViewMatrixAddress(foundFps, true);
     }
     if (!foundOptic)
         foundOptic = firstOptic;
@@ -628,9 +666,14 @@ bool CameraManager::resolveCamerasFromAllCameras(std::uint64_t& fps, std::uint64
 
 bool CameraManager::resolveCameras()
 {
+    m_viewMatrixOffset = static_cast<std::uint32_t>(UnityOffsets::Camera_ViewMatrixOffset);
+
     std::uint64_t fps = 0;
     std::uint64_t optic = 0;
     std::uint64_t fpsMatrix = 0;
+    std::uint64_t allCamerasFps = 0;
+    std::uint64_t allCamerasOptic = 0;
+
     m_eftCameraManager = resolveCameraManagerInstance();
     const std::uint64_t cameraOffset = cameraManagerCameraOffset(m_eftCameraManager);
     std::uint64_t cameraReference = 0;
@@ -645,12 +688,16 @@ bool CameraManager::resolveCameras()
         fpsMatrix = resolveViewMatrixAddress(nativeCamera);
     }
 
+    if (validPointer(nativeCamera))
+        m_lastAllCamerasResolve = {};
+    (void)resolveCamerasFromAllCameras(allCamerasFps, allCamerasOptic, nativeCamera);
+
     const bool fpsResolvedFromManager = validPointer(fps) && validPointer(fpsMatrix);
     if (!fpsResolvedFromManager)
     {
-        fps = 0;
+        fps = allCamerasFps;
+        optic = allCamerasOptic;
         fpsMatrix = 0;
-        (void)resolveCamerasFromAllCameras(fps, optic);
         fpsMatrix = resolveViewMatrixAddress(fps);
     }
 

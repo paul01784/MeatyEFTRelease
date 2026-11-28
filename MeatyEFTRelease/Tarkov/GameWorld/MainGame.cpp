@@ -967,6 +967,7 @@ void MainGame::raidMonitorTask()
         static int zeroCountTicks = 0;
         static int invalidListTicks = 0;
         static bool raidWasSeenActive = false;
+        static bool invalidListRecoveryAttempted = false;
         static auto lastIgnoredZeroLog = std::chrono::steady_clock::time_point{};
 
         constexpr int kZeroCountShutdownTicks = 12;
@@ -1026,6 +1027,7 @@ void MainGame::raidMonitorTask()
                 raidWasSeenActive = false;
                 zeroCountTicks = 0;
                 invalidListTicks = 0;
+                invalidListRecoveryAttempted = false;
             };
 
         auto markInvalidListState = [&](const char* reason)
@@ -1036,6 +1038,7 @@ void MainGame::raidMonitorTask()
                 if (!raidWasSeenActive)
                 {
                     invalidListTicks = 0;
+                    invalidListRecoveryAttempted = false;
                     return;
                 }
 
@@ -1055,6 +1058,18 @@ void MainGame::raidMonitorTask()
 
                 if (invalidListTicks >= kInvalidGwShutdownTicks)
                 {
+                    if (!invalidListRecoveryAttempted)
+                    {
+                        invalidListRecoveryAttempted = true;
+                        const bool refreshSucceeded = mem.RefreshProcessInformationNow();
+                        mem.RefreshTarkovPointerSnapshot();
+                        invalidListTicks = 0;
+                        LOGS.logWarn(
+                            std::string("[RAID] ") + reason + " remained invalid; performed one full DMA/TLB/process (refresh=" + (refreshSucceeded ? "success" : "failed") + ")"
+                        );
+                        return;
+                    }
+
                     requestShutdown(
                         std::string("[RAID] ") +
                         reason +
@@ -1132,6 +1147,7 @@ void MainGame::raidMonitorTask()
         }
 
         invalidListTicks = 0;
+        invalidListRecoveryAttempted = false;
 
         if (registeredPlayersCount > 0)
         {

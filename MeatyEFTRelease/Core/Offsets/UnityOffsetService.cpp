@@ -390,7 +390,9 @@ namespace
             return {};
 
         struct Layout { std::uint64_t items, count, capacity; bool hasCapacity; };
-        constexpr std::array<Layout, 2> layouts = {{{0x0, 0x8, 0x0, false}, {0x0, 0x10, 0x18, true}}};
+        // Unity's native dynamic array stores its live count at +0x10. The
+        // +0x8 field is allocator metadata and can look like a plausible count.
+        constexpr std::array<Layout, 2> layouts = {{{0x0, 0x10, 0x18, true}, {0x0, 0x8, 0x0, false}}};
         for (const auto& layout : layouts)
         {
             std::uint64_t items = 0, capacity = 0, firstCamera = 0;

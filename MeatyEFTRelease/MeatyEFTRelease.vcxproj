@@ -801,6 +801,12 @@ dwmapi.lib;Crypt32.Lib;Wldap32.Lib;Ws2_32.Lib;d3dx9.lib;d3d9.lib;Normaliz.lib;li
   </ItemGroup>
   <ItemGroup>
     <Image Include="UI\resources\MeatyEFT.png" />
+    <Image Include="UI\resources\holiday_sleigh_0.png" />
+    <Image Include="UI\resources\holiday_sleigh_1.png" />
+    <Image Include="UI\resources\holiday_sleigh_2.png" />
+    <Image Include="UI\resources\holiday_sleigh_3.png" />
+    <Image Include="UI\resources\holiday_sleigh_4.png" />
+    <Image Include="UI\resources\holiday_sleigh_5.png" />
     <Image Include="bitmap1.bmp" />
     <Image Include="resources\MeatyEFT.png" />
     <Image Include="UI\resources\MeatyEFT_frozen.ico" />

@@ -38,8 +38,10 @@
 #include "../Core/Offsets/UnityOffsetService.h"
 #include "../resource.h"
 
+#include <array>
 #include <cctype>
 #include <chrono>
+#include <cmath>
 #include <limits>
 #include <sstream>
 #include <unordered_set>
@@ -680,6 +682,84 @@ bool LoadTextureFromFile(const char* filename, PDIRECT3DTEXTURE9* out_texture, i
     *out_height = (int)my_image_desc.Height;
     return true;
 }
+
+namespace
+{
+constexpr double HolidaySleighCycleSeconds = 180.0;
+constexpr double HolidaySleighTravelSeconds = 28.0;
+constexpr double HolidaySleighFrameSeconds = 0.13;
+constexpr float HolidaySleighSourceWidth = 1086.0f;
+constexpr float HolidaySleighSourceHeight = 241.0f;
+constexpr std::array<int, 6> HolidaySleighResourceIds = {IDR_HOLIDAY_SLEIGH_FRAME_0, IDR_HOLIDAY_SLEIGH_FRAME_1, IDR_HOLIDAY_SLEIGH_FRAME_2,
+                                                         IDR_HOLIDAY_SLEIGH_FRAME_3, IDR_HOLIDAY_SLEIGH_FRAME_4, IDR_HOLIDAY_SLEIGH_FRAME_5};
+
+std::array<PDIRECT3DTEXTURE9, HolidaySleighResourceIds.size()> holidaySleighFrames{};
+
+void ReleaseHolidaySleighAnimation()
+{
+    for (PDIRECT3DTEXTURE9& texture : holidaySleighFrames)
+    {
+        if (texture != nullptr)
+        {
+            texture->Release();
+            texture = nullptr;
+        }
+    }
+}
+
+bool LoadHolidaySleighAnimation()
+{
+    ReleaseHolidaySleighAnimation();
+    HMODULE module = GetModuleHandleW(nullptr);
+
+    for (size_t frameIndex = 0; frameIndex < HolidaySleighResourceIds.size(); ++frameIndex)
+    {
+        HRSRC resource = FindResourceW(module, MAKEINTRESOURCEW(HolidaySleighResourceIds[frameIndex]), MAKEINTRESOURCEW(10));
+        if (resource == nullptr)
+        {
+            ReleaseHolidaySleighAnimation();
+            return false;
+        }
+
+        HGLOBAL loadedResource = LoadResource(module, resource);
+        const void* data = loadedResource != nullptr ? LockResource(loadedResource) : nullptr;
+        const DWORD dataSize = SizeofResource(module, resource);
+        if (data == nullptr || dataSize == 0 || FAILED(D3DXCreateTextureFromFileInMemory(g_pd3dDevice, data, dataSize, &holidaySleighFrames[frameIndex])))
+        {
+            ReleaseHolidaySleighAnimation();
+            return false;
+        }
+    }
+
+    return true;
+}
+
+void RenderHolidaySleigh()
+{
+    if (holidaySleighFrames.front() == nullptr)
+        return;
+
+    static const auto animationStarted = std::chrono::steady_clock::now();
+    const double elapsedSeconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - animationStarted).count();
+    const double cycleElapsed = std::fmod(elapsedSeconds, HolidaySleighCycleSeconds);
+    if (cycleElapsed >= HolidaySleighTravelSeconds)
+        return;
+
+    ImGuiViewport* viewport = ImGui::GetMainViewport();
+    const float imageHeight = std::clamp(57.2f * globals::appTextScale, 46.8f, 85.8f);
+    const float imageWidth = imageHeight * (HolidaySleighSourceWidth / HolidaySleighSourceHeight);
+    const float travelProgress = static_cast<float>(cycleElapsed / HolidaySleighTravelSeconds);
+    const float imageX = viewport->WorkPos.x - imageWidth + travelProgress * (viewport->WorkSize.x + imageWidth);
+    const float imageY = viewport->WorkPos.y + viewport->WorkSize.y - imageHeight;
+    const double animationDuration = HolidaySleighFrameSeconds * static_cast<double>(holidaySleighFrames.size());
+    const size_t frameIndex = std::min(static_cast<size_t>(std::fmod(cycleElapsed, animationDuration) / HolidaySleighFrameSeconds), holidaySleighFrames.size() - 1);
+    ImDrawList* drawList = ImGui::GetForegroundDrawList(viewport);
+
+    drawList->PushClipRect(viewport->WorkPos, ImVec2(viewport->WorkPos.x + viewport->WorkSize.x, viewport->WorkPos.y + viewport->WorkSize.y), true);
+    drawList->AddImage(holidaySleighFrames[frameIndex], ImVec2(imageX, imageY), ImVec2(imageX + imageWidth, imageY + imageHeight));
+    drawList->PopClipRect();
+}
+} // namespace
 
 static glm::vec4* GetMarkerEditorColour(MarkerCategory category, int playerType)
 {
@@ -5221,6 +5301,7 @@ static void renderMainScreen()
         renderBottomInfo();
         renderRosterMismatchWarning();
         renderRadarNotice();
+        RenderHolidaySleigh();
     }
     ImGui::End();
 }
@@ -5462,6 +5543,9 @@ bool renderThread()
         }
     }
 
+    if (!LoadHolidaySleighAnimation())
+        LOGS.logWarn("Unable to load the holiday sleigh animation");
+
     // IM_ASSERT(font != nullptr);
 
     // Our state
@@ -5563,6 +5647,7 @@ bool renderThread()
     GYM.Stop();
 
     // Cleanup
+    ReleaseHolidaySleighAnimation();
     ImGui_ImplDX9_Shutdown();
     ImGui_ImplWin32_Shutdown();
     ImGui::DestroyContext();
