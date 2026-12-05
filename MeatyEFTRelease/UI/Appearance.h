@@ -19,7 +19,8 @@ enum class MarkerShape : int
     Diamond,
     Cross,
     X,
-    Tank
+    Tank,
+    SkullCrossbones
 };
 
 enum class MarkerCategory : int
@@ -63,6 +64,7 @@ struct MarkerViewStyle
     MarkerShape shape = MarkerShape::Circle;
     float size = 9.0f;
     float fontSize = 14.0f;
+    bool showText = true;
 };
 
 struct MarkerStyle

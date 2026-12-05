@@ -1,5 +1,8 @@
 #pragma once
+#include <atomic>
 #include <chrono>
+#include <cstdint>
+#include <mutex>
 #include <vector>
 
 #include "render.h"
@@ -88,13 +91,34 @@ struct appMenu {
 
 
 
+enum class MapFollowMode : std::uint8_t
+{
+    Free,
+    Local,
+    Player
+};
+
 struct mapGlobals {
-    static bool followLocal;
-    static glm::vec3 focusPoint;
+    static std::atomic<MapFollowMode> followMode;
+    static std::atomic_uint64_t followPlayerInstance;
     static glm::vec3 lootFocusRippleLocation;
     static std::chrono::steady_clock::time_point lootFocusRippleUntil;
 
+    static glm::vec3 getFocusPoint();
+    static void setFocusPoint(const glm::vec3& point);
+    static void clearFocusPoint();
+    static bool isFollowing();
+    static bool isFollowingLocal();
+    static bool isFollowingPlayer(std::uint64_t instance);
+    static void setFree();
+    static void setFollowLocal();
+    static void setFollowPlayer(std::uint64_t instance);
+    static void toggleFollowLocal();
     static void startLootFocusRipple(const glm::vec3& location);
+
+private:
+    static glm::vec3 focusPoint;
+    static std::mutex focusPointMutex;
 };
 
 
@@ -219,6 +243,10 @@ struct aimGlobals {
     static TargetMode targetMode;
     static bool targetLock;
     static bool aimClosestBoneToFireport;
+    static bool aimWeightedBoneZones;
+    static int headZonePercent;
+    static int centerZonePercent;
+    static int lowerZonePercent;
     static bool aiIgnoreClosestBone;
     static bool pmcIgnoreClosestBone;
     static float aimSmooth;
@@ -255,6 +283,7 @@ struct coloursGlobals {
 struct keyGlobals {
     static WindowsKey aimKey;
     static WindowsKey toggleFollow;
+    static WindowsKey followPlayerInFov;
     static WindowsKey battleMode;
     static WindowsKey toggleRadarMinView;
 };

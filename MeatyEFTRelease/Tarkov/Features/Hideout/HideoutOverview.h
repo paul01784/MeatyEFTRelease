@@ -84,11 +84,8 @@ struct HideoutOverviewSnapshot
     HideoutScanState state{ HideoutScanState::Idle };
     std::string message{ "Press Scan Hideout while inside the Hideout." };
     std::uint64_t scanSerial{};
-    std::uint64_t gameObjectManager{};
-    std::uint64_t hideoutArea{};
     std::uint64_t hideoutController{};
     std::uint64_t areasDictionary{};
-    std::int32_t objectsScanned{};
     std::int32_t dictionaryCount{};
     std::int32_t fulfilledRequirements{};
     std::int32_t totalRequirements{};
@@ -97,6 +94,7 @@ struct HideoutOverviewSnapshot
     std::int32_t missingItemCount{};
     std::int64_t estimatedMissingValue{};
     double scanMilliseconds{};
+    std::vector<std::string> diagnostics;
     std::vector<HideoutZoneInfo> zones;
     std::vector<HideoutNeededItem> neededItems;
 };

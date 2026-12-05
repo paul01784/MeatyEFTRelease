@@ -1,6 +1,7 @@
 #include "debug.h"
 #include "DxRenderWindow.h"
 #include "fuserRender.h"
+#include "IconsFontAwesome7.h"
 #include "../resource.h"
 
 #include <algorithm>
@@ -9,7 +10,9 @@
 #include <chrono>
 #include <cmath>
 #include <dwmapi.h>
+#include <dwrite_3.h>
 #include <eh.h>
+#include <filesystem>
 #include <mmsystem.h>
 #include <sstream>
 #include <utility>
@@ -37,6 +40,7 @@ namespace
     constexpr float MAX_DRAW_THICKNESS = 500.0f;
     constexpr float MAX_FONT_SIZE = 256.0f;
     constexpr std::size_t MAX_DRAW_TEXT_BYTES = 2048;
+    constexpr const wchar_t* FONT_AWESOME_FAMILY = L"Font Awesome 7 Free";
 
     std::atomic_uint64_t g_droppedDrawCommands{ 0 };
 
@@ -933,6 +937,22 @@ bool DxRenderWindow::CreateDeviceResources()
     if (FAILED(hr))
         return false;
 
+    ComPtr<IDWriteFactory5> dwriteFactory5;
+    ComPtr<IDWriteFontFile> fontAwesomeFile;
+    ComPtr<IDWriteFontSetBuilder1> fontAwesomeSetBuilder;
+    ComPtr<IDWriteFontSet> fontAwesomeSet;
+    ComPtr<IDWriteFontCollection1> fontAwesomeCollection;
+    const std::filesystem::path fontAwesomePath = std::filesystem::absolute(std::filesystem::path(L"fonts") / L"fa-solid-900.otf");
+    if (SUCCEEDED(m_dwriteFactory.As(&dwriteFactory5)) &&
+        SUCCEEDED(m_dwriteFactory->CreateFontFileReference(fontAwesomePath.c_str(), nullptr, fontAwesomeFile.GetAddressOf())) &&
+        SUCCEEDED(dwriteFactory5->CreateFontSetBuilder(fontAwesomeSetBuilder.GetAddressOf())) &&
+        SUCCEEDED(fontAwesomeSetBuilder->AddFontFile(fontAwesomeFile.Get())) &&
+        SUCCEEDED(fontAwesomeSetBuilder->CreateFontSet(fontAwesomeSet.GetAddressOf())) &&
+        SUCCEEDED(dwriteFactory5->CreateFontCollectionFromFontSet(fontAwesomeSet.Get(), fontAwesomeCollection.GetAddressOf())))
+    {
+        fontAwesomeCollection.As(&m_fontAwesomeCollection);
+    }
+
     return CreateRenderTargets();
 }
 
@@ -1036,6 +1056,7 @@ void DxRenderWindow::CleanupDeviceResources()
     m_textFormatCache.clear();
     m_textLayoutCache.clear();
     m_textLayoutUseCounter = 0;
+    m_fontAwesomeCollection.Reset();
     m_triangleMarkerGeometry.Reset();
     m_diamondMarkerGeometry.Reset();
 
@@ -1684,7 +1705,7 @@ void DxRenderWindow::RenderDrawCommands(const std::vector<DrawCommand>& commands
 }
 
 void DxRenderWindow::RenderTextCommand(const DrawCommand& cmd, const DxWindowConfig& cfg, float scale, const glm::vec2* positionOverride,
-    const glm::vec4* outlineColourOverride, bool forceCentered)
+    const glm::vec4* outlineColourOverride, bool forceCentered, bool forceVerticalCentered)
 {
     if (!m_d2dRenderTarget || !m_solidBrush || !m_dwriteFactory || cmd.text.empty())
         return;
@@ -1714,6 +1735,8 @@ void DxRenderWindow::RenderTextCommand(const DrawCommand& cmd, const DxWindowCon
 
     if ((cmd.centered || forceCentered) && std::isfinite(metrics.widthIncludingTrailingWhitespace))
         drawX -= metrics.widthIncludingTrailingWhitespace * 0.5f;
+    if (forceVerticalCentered && std::isfinite(metrics.height))
+        drawY -= metrics.height * 0.5f;
 
     const float renderOffsetX = std::clamp(
         std::isfinite(cfg.renderOffsetX) ? cfg.renderOffsetX : 0.0f,
@@ -1789,7 +1812,19 @@ void DxRenderWindow::RenderMarkerWithTextCommand(const DrawCommand& cmd, const D
     const float thickness = std::max(0.1f, std::min(cmd.thickness * scale, MAX_DRAW_THICKNESS));
 
     const bool hasFill = Clamp01Safe(cmd.fillColour.a, 0.0f) > 0.0f;
-    if (cmd.markerShape == MarkerShape::Cross || cmd.markerShape == MarkerShape::X)
+    if (cmd.markerShape == MarkerShape::SkullCrossbones)
+    {
+        DrawCommand glyphCommand = cmd;
+        glyphCommand.text = ICON_FA_SKULL_CROSSBONES;
+        glyphCommand.fontName = FONT_AWESOME_FAMILY;
+        glyphCommand.fontSize = cmd.markerSize;
+        glyphCommand.textColour = cmd.fillColour;
+        glyphCommand.outlined = Clamp01Safe(cmd.outlineColour.a, 0.0f) > 0.0f;
+        glyphCommand.shadowed = false;
+        const glm::vec2 glyphPosition(cmd.x, cmd.y);
+        RenderTextCommand(glyphCommand, cfg, scale, &glyphPosition, &cmd.outlineColour, true, true);
+    }
+    else if (cmd.markerShape == MarkerShape::Cross || cmd.markerShape == MarkerShape::X)
     {
         const bool diagonal = cmd.markerShape == MarkerShape::X;
         const D2D1_POINT_2F firstStart = diagonal ? D2D1::Point2F(cmd.x - half, cmd.y - half) : D2D1::Point2F(cmd.x - half, cmd.y);
@@ -1955,9 +1990,10 @@ IDWriteTextFormat* DxRenderWindow::GetTextFormat(const std::wstring& fontName, f
     const DWRITE_FONT_STYLE style = italic ? DWRITE_FONT_STYLE_ITALIC : DWRITE_FONT_STYLE_NORMAL;
 
     ComPtr<IDWriteTextFormat> format;
+    IDWriteFontCollection* fontCollection = fontName == FONT_AWESOME_FAMILY ? m_fontAwesomeCollection.Get() : nullptr;
     HRESULT hr = m_dwriteFactory->CreateTextFormat(
         fontName.c_str(),
-        nullptr,
+        fontCollection,
         weight,
         style,
         DWRITE_FONT_STRETCH_NORMAL,

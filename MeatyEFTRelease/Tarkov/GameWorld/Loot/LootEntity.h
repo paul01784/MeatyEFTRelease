@@ -133,6 +133,7 @@ struct LootEntity
     std::chrono::steady_clock::time_point nextResolveAttempt{};
     std::chrono::steady_clock::time_point lastPositionUpdate{};
     std::chrono::steady_clock::time_point lastCorpseEquipmentUpdate{};
+    int filterFuserDistance = -1;
 
     void setKind(LootEntityKind entityKind) noexcept
     {

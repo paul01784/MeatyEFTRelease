@@ -679,6 +679,10 @@ void to_json(nlohmann::json& j, const aimGlobals& a) {
         {"pmcBone", a.pmcBone},
         {"targetLock", a.targetLock},
         {"aimClosestBoneToFireport", a.aimClosestBoneToFireport},
+        {"aimWeightedBoneZones", a.aimWeightedBoneZones},
+        {"headZonePercent", a.headZonePercent},
+        {"centerZonePercent", a.centerZonePercent},
+        {"lowerZonePercent", a.lowerZonePercent},
         {"aiIgnoreClosestBone", a.aiIgnoreClosestBone},
         {"pmcIgnoreClosestBone", a.pmcIgnoreClosestBone},
         {"targetMode", a.targetMode},
@@ -699,6 +703,10 @@ void from_json(const nlohmann::json& j, aimGlobals& a) {
     a.targetLock = j.value("targetLock", a.targetLock);
     a.aimClosestBoneToFireport =
         j.value("aimClosestBoneToFireport", a.aimClosestBoneToFireport);
+    a.aimWeightedBoneZones = j.value("aimWeightedBoneZones", a.aimWeightedBoneZones);
+    a.headZonePercent = j.value("headZonePercent", a.headZonePercent);
+    a.centerZonePercent = j.value("centerZonePercent", a.centerZonePercent);
+    a.lowerZonePercent = j.value("lowerZonePercent", a.lowerZonePercent);
     a.aiIgnoreClosestBone = j.value("aiIgnoreClosestBone", a.aiIgnoreClosestBone);
     a.pmcIgnoreClosestBone = j.value("pmcIgnoreClosestBone", a.pmcIgnoreClosestBone);
     a.targetMode = j.value("targetMode", a.targetMode);
@@ -721,6 +729,7 @@ void to_json(nlohmann::json& j, const keyGlobals& k) {
     j = nlohmann::json{
         {"aimKey", k.aimKey},
         {"toggleFollow", k.toggleFollow},
+        {"followPlayerInFov", k.followPlayerInFov},
         {"battleMode", k.battleMode},
         {"toggleRadarMinView", k.toggleRadarMinView}
     };
@@ -729,6 +738,7 @@ void to_json(nlohmann::json& j, const keyGlobals& k) {
 void from_json(const nlohmann::json& j, keyGlobals& k) {
     k.aimKey = j.value("aimKey", k.aimKey);
     k.toggleFollow = j.value("toggleFollow", k.toggleFollow);
+    k.followPlayerInFov = j.value("followPlayerInFov", k.followPlayerInFov);
     k.battleMode = j.value("battleMode", k.battleMode);
     k.toggleRadarMinView = j.value("toggleRadarMinView", k.toggleRadarMinView);
 }
@@ -758,6 +768,7 @@ void to_json(nlohmann::json& j, const LootFilters& k) {
         {"filterName", k.filterName},
         {"filterColour", k.filterColour},
         {"active", k.active},
+        {"fuserDistance", k.fuserDistance},
         {"lootItems", k.lootItems}
     };
 }
@@ -767,6 +778,7 @@ void from_json(const nlohmann::json& j, LootFilters& k) {
     j.at("filterName").get_to(k.filterName);
     j.at("filterColour").get_to(k.filterColour);
     j.at("active").get_to(k.active);
+    k.fuserDistance = j.value("fuserDistance", 40);
     j.at("lootItems").get_to(k.lootItems);
 }
 

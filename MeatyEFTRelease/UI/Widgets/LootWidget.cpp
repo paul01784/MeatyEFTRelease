@@ -698,8 +698,8 @@ static void DrawRaidLootWindow(std::vector<LootEntity>& lootCache)
 
             if (focusLocation)
             {
-                mapGlobals::followLocal = false;
-                mapGlobals::focusPoint = *focusLocation;
+                mapGlobals::setFree();
+                mapGlobals::setFocusPoint(*focusLocation);
                 mapGlobals::startLootFocusRipple(*focusLocation);
             }
         }
@@ -1680,7 +1680,19 @@ void renderLootFiltersMenu()
 
             if (selectedLootFilterID != -1)
             {
-                
+                const auto selectedFilterIt = std::find_if(lootFilters.begin(), lootFilters.end(), [](const LootFilters& filter)
+                {
+                    return filter.id == selectedLootFilterID;
+                });
+
+                if (selectedFilterIt != lootFilters.end())
+                {
+                    ImGui::SetCursorPos(ImVec2(panelMargin + 10.0f, bottomPanelY + 10.0f));
+                    ImGui::SetNextItemWidth(220.0f);
+                    if (ImGui::SliderInt(("Fuser distance##" + std::to_string(selectedFilterIt->id)).c_str(), &selectedFilterIt->fuserDistance, 5, 1000, "%d m"))
+                        configManager.SaveLootFilterConfig();
+                }
+
                 ImGui::SetCursorPos(ImVec2(windowSize.x - 100.0f, bottomPanelY + 10.0f));
 
                 if (ImGui::Button("+ Add Loot", ImVec2(90, 29))) {

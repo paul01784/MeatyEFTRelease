@@ -18,6 +18,7 @@ enum class WindowsKey : uint32_t
     LeftAlt = VK_LMENU,
     LeftShift = VK_LSHIFT,
     Enter = VK_RETURN,
+    F10 = VK_F10,
     F11 = VK_F11,
     F12 = VK_F12,
 };

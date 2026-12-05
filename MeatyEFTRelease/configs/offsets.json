@@ -330,12 +330,23 @@
     "Throwable": {
       "_isDestroyed": "0x4D"
     },
+    "LocationScene": {
+      "AreasControllers": "0x110"
+    },
     "HideoutController": {
+      "TypeIndex": "0x24EF",
       "Areas": "0x80"
     },
     "HideoutArea": {
+      "AreaTemplate": "0x38",
       "Levels": "0x48",
       "Data": "0x70"
+    },
+    "AreaTemplate": {
+      "AreaBehaviour": "0x40"
+    },
+    "WorkoutBehaviour": {
+      "QteController": "0x88"
     },
     "HideoutAreaData": {
       "CurrentLevel": "0xA8",
@@ -379,7 +390,14 @@
     },
     "QTEController": {
       "TypeIndex": "0x26AB",
+      "QteTemplates": "0x70",
+      "QteDatas": "0x80",
       "SpawnedQtes": "0x90"
+    },
+    "QteData": {
+      "TypeIndex": "0x2594",
+      "ActivityType": "0x18",
+      "QuickTimeEvents": "0x28"
     },
     "ShrinkingCircleQTE": {
       "TypeIndex": "0x26B8",
@@ -389,9 +407,13 @@
       "TargetInput": "0x30",
       "DynamicCircleImage": "0x38",
       "DynamicCircleInnerBorder": "0x40",
+      "DynamicCircleOuterBorder": "0x48",
       "SuccessStartScale": "0x90",
       "SuccessEndScale": "0x98",
-      "IsSuccess": "0xA0"
+      "IsSuccess": "0xA0",
+      "InitialDynamicInnerScale": "0xA8",
+      "InitialDynamicOuterScale": "0xB4",
+      "InitialStateCached": "0xF0"
     }
   }
 }

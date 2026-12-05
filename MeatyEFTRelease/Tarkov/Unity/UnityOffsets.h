@@ -11,6 +11,16 @@ namespace UnityOffsets
     // Compatibility values required only by the gym/hideout feature
     inline uint64_t GameObjectManager_LastActiveNodeOffset = 0;
     inline uint64_t GameObjectManager_ActiveNodesOffset = 0;
+    constexpr uint64_t GameObjectManager_BucketsOffset = 0x00;
+    constexpr uint64_t GameObjectManager_ScaledMaskOffset = 0x08;
+    constexpr uint64_t GameObjectManager_TaggedListCountOffset = 0x0C;
+    constexpr uint64_t GameObjectManager_UntaggedOffset = 0x18;
+    constexpr uint64_t TaggedBucket_HashOffset = 0x00;
+    constexpr uint64_t TaggedBucket_ListHeadOffset = 0x10;
+    constexpr uint64_t TaggedBucket_Stride = 0x18;
+    constexpr uint64_t ListHead_NextOffset = 0x08;
+    constexpr uint64_t BaseObject_NextObjectLinkOffset = 0x08;
+    constexpr uint64_t BaseObject_ObjectOffset = 0x10;
     constexpr uint64_t ObjectListNode_PreviousOffset = 0x0;
     constexpr uint64_t ObjectListNode_NextOffset = 0x8;
     constexpr uint64_t ObjectListNode_ObjectOffset = 0x10;

@@ -67,10 +67,76 @@ bool appMenu::widgetLoot = false;
 bool appMenu::widgetDebug = false;
 
 // mapGlobals struct defaults/current values
-bool mapGlobals::followLocal = true; 
+std::atomic<MapFollowMode> mapGlobals::followMode = MapFollowMode::Local;
+std::atomic_uint64_t mapGlobals::followPlayerInstance = 0;
 glm::vec3 mapGlobals::focusPoint = glm::vec3(0, 0, 0);
+std::mutex mapGlobals::focusPointMutex;
 glm::vec3 mapGlobals::lootFocusRippleLocation = glm::vec3(0, 0, 0);
 std::chrono::steady_clock::time_point mapGlobals::lootFocusRippleUntil{};
+
+glm::vec3 mapGlobals::getFocusPoint()
+{
+    std::scoped_lock lock(focusPointMutex);
+    return focusPoint;
+}
+
+void mapGlobals::setFocusPoint(const glm::vec3& point)
+{
+    std::scoped_lock lock(focusPointMutex);
+    focusPoint = point;
+}
+
+void mapGlobals::clearFocusPoint()
+{
+    setFocusPoint({0.f, 0.f, 0.f});
+}
+
+bool mapGlobals::isFollowing()
+{
+    return followMode.load(std::memory_order_relaxed) != MapFollowMode::Free;
+}
+
+bool mapGlobals::isFollowingLocal()
+{
+    return followMode.load(std::memory_order_relaxed) == MapFollowMode::Local;
+}
+
+bool mapGlobals::isFollowingPlayer(std::uint64_t instance)
+{
+    return instance != 0 && followMode.load(std::memory_order_relaxed) == MapFollowMode::Player && followPlayerInstance.load(std::memory_order_relaxed) == instance;
+}
+
+void mapGlobals::setFree()
+{
+    followPlayerInstance.store(0, std::memory_order_relaxed);
+    followMode.store(MapFollowMode::Free, std::memory_order_relaxed);
+}
+
+void mapGlobals::setFollowLocal()
+{
+    followPlayerInstance.store(0, std::memory_order_relaxed);
+    followMode.store(MapFollowMode::Local, std::memory_order_relaxed);
+}
+
+void mapGlobals::setFollowPlayer(std::uint64_t instance)
+{
+    if (instance == 0)
+    {
+        setFree();
+        return;
+    }
+
+    followPlayerInstance.store(instance, std::memory_order_relaxed);
+    followMode.store(MapFollowMode::Player, std::memory_order_relaxed);
+}
+
+void mapGlobals::toggleFollowLocal()
+{
+    if (isFollowingLocal())
+        setFree();
+    else
+        setFollowLocal();
+}
 
 void mapGlobals::startLootFocusRipple(const glm::vec3& location)
 {
@@ -240,6 +306,9 @@ float espGlobals::getFuserDistanceOpacity(float distance)
 
 int espGlobals::getLootDrawDistance(const LootEntity& loot)
 {
+    if (loot.filterFuserDistance >= 0)
+        return loot.filterFuserDistance;
+
     if (loot.isContainer())
         return drawContainerDist;
 
@@ -267,6 +336,10 @@ boneListIndexes aimGlobals::pmcBone = boneListIndexes::Head;
 TargetMode aimGlobals::targetMode = TargetMode::FOV;
 bool aimGlobals::targetLock = false;
 bool aimGlobals::aimClosestBoneToFireport = false;
+bool aimGlobals::aimWeightedBoneZones = false;
+int aimGlobals::headZonePercent = 20;
+int aimGlobals::centerZonePercent = 75;
+int aimGlobals::lowerZonePercent = 5;
 bool aimGlobals::aiIgnoreClosestBone = false;
 bool aimGlobals::pmcIgnoreClosestBone = false;
 float aimGlobals::aimSmooth = 4.f;
@@ -301,6 +374,7 @@ glm::vec4 coloursGlobals::containerColour = glm::vec4(1, 1, 1, 1);
 
 WindowsKey keyGlobals::aimKey = WindowsKey::LeftControl;
 WindowsKey keyGlobals::toggleFollow = WindowsKey::Enter;
+WindowsKey keyGlobals::followPlayerInFov = WindowsKey::F10;
 WindowsKey keyGlobals::battleMode = WindowsKey::F12;
 WindowsKey keyGlobals::toggleRadarMinView = WindowsKey::F11;
 

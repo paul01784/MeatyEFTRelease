@@ -329,6 +329,6 @@ void renderMapDetails()
         return;
 
     mapControl.Update(ImVec2(map_orgW, map_orgH));
-    mapControl.RenderImage(texture, mapGlobals::focusPoint, mapGlobals::followLocal);
+    mapControl.RenderImage(texture, mapGlobals::getFocusPoint());
 }
 }

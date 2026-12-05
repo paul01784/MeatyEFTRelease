@@ -264,7 +264,7 @@ namespace fuserRender
             screenPosition.x,
             screenPosition.y,
             view.size * 2.0f,
-            label,
+            view.showText ? label : std::string{},
             outlineColour,
             fillColour,
             textColour,
@@ -281,6 +281,8 @@ namespace fuserRender
     static inline void RenderStyledWorldLabel(MarkerCategory category, const glm::vec2& screenPosition, const std::string& label, const glm::vec4& markerColour, bool centered = true)
     {
         const MarkerStyle& style = FrameMarkerStyle(category);
+        if (!style.fuser.showText)
+            return;
         const glm::vec4 textColour = GetMarkerTextColour(style, markerColour);
         g_DxWindow.DrawString(label, screenPosition.x, screenPosition.y, style.fuser.fontSize, textColour, centered, style.textOutline,
             style.textOutlineColour, L"", style.textShadow, style.shadowOffset);

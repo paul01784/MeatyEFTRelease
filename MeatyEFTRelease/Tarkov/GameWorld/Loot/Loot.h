@@ -31,6 +31,7 @@ struct LootFilters
     glm::vec4 filterColour{};
 
     std::vector<lootFilterItems> lootItems;
+    int fuserDistance = 40;
 };
 
 using LootCacheCollection = std::vector<LootEntity>;
@@ -64,10 +65,16 @@ public:
 private:
     struct WantedLookup
     {
+        struct ActiveFilterItem
+        {
+            glm::vec4 colour{};
+            int fuserDistance = 40;
+        };
+
         std::unordered_set<std::string> hideoutIds;
         std::unordered_set<std::string> questIds;
         std::unordered_set<std::string> wishlistIds;
-        std::unordered_map<std::string, glm::vec4> activeFilterItems;
+        std::unordered_map<std::string, ActiveFilterItem> activeFilterItems;
         std::unordered_set<std::string> categoryLootIds;
         bool battlePassInfoDocumentsSelected = false;
     };

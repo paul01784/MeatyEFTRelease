@@ -599,17 +599,15 @@ void MapControl::Update(ImVec2 loadedImageSize) {
         isDragging = false;
     }
 
-    const bool hasFocusPoint =
-        mapGlobals::focusPoint.x != 0.f ||
-        mapGlobals::focusPoint.y != 0.f ||
-        mapGlobals::focusPoint.z != 0.f;
+    const glm::vec3 focusPoint = mapGlobals::getFocusPoint();
+    const bool hasFocusPoint = focusPoint.x != 0.f || focusPoint.y != 0.f || focusPoint.z != 0.f;
 
     if (ImGui::IsMouseDragging(0) && ImGui::IsWindowHovered() && !isDragging)
     {
-        if (mapGlobals::followLocal || hasFocusPoint)
+        if (mapGlobals::isFollowing() || hasFocusPoint)
         {
-            mapGlobals::followLocal = false;
-            mapGlobals::focusPoint = { 0.f, 0.f, 0.f };
+            mapGlobals::setFree();
+            mapGlobals::clearFocusPoint();
         }
 
         isDragging = true;
@@ -671,21 +669,54 @@ glm::vec3 MapControl::getMapPosition(glm::vec3 worldPosition, float configX, flo
     return zoomedPos;
 }
 
-void MapControl::RenderImage(ImTextureID imageTexture, glm::vec3 centerPoint, bool followLocal)
+void MapControl::RenderImage(ImTextureID imageTexture, glm::vec3 centerPoint)
 {
-    if (followLocal)
+    const MapFollowMode followMode = mapGlobals::followMode.load(std::memory_order_relaxed);
+    bool hasFollowTarget = false;
+    glm::vec2 targetAnchorWorld{};
+    glm::vec2 targetVelocityWorld{};
+    bool targetVelocityValid = false;
+
+    if (followMode == MapFollowMode::Local)
     {
         const PlayerLocalStateSnapshot localState = registeredPlayers.getLocalStateSnapshot();
-        glm::vec2 targetAnchorWorld(localState->location.x, localState->location.z);
+        targetAnchorWorld = glm::vec2(localState->location.x, localState->location.z);
+        targetVelocityWorld = glm::vec2(localState->velocity.x, localState->velocity.z);
+        targetVelocityValid = localState->velocityValid;
+        hasFollowTarget = true;
+    }
+    else if (followMode == MapFollowMode::Player)
+    {
+        const std::uint64_t followedInstance = mapGlobals::followPlayerInstance.load(std::memory_order_relaxed);
+        const PlayerSnapshot players = registeredPlayers.getCacheSnapshot();
+        const auto followedPlayer = std::find_if(players->begin(), players->end(), [followedInstance](const Player& player)
+        {
+            return player.instance == followedInstance && !player.isDead && !player.hasExfiled;
+        });
 
-        if (localState->velocityValid)
+        if (followedPlayer != players->end())
+        {
+            targetAnchorWorld = glm::vec2(followedPlayer->location.x, followedPlayer->location.z);
+            targetVelocityWorld = glm::vec2(followedPlayer->worldVelocity.x, followedPlayer->worldVelocity.z);
+            targetVelocityValid = followedPlayer->worldVelocityValid;
+            hasFollowTarget = true;
+        }
+        else
+        {
+            mapGlobals::setFree();
+        }
+    }
+
+    if (hasFollowTarget)
+    {
+
+        if (targetVelocityValid)
         {
             const PlayerSnapshotTelemetry telemetry = registeredPlayers.getSnapshotTelemetry();
             const float predictionSeconds = telemetry.motionAgeMs >= 0.0
                 ? ImClamp(static_cast<float>(telemetry.motionAgeMs * 0.001), 0.f, 0.06f)
                 : 0.f;
-            targetAnchorWorld.x += localState->velocity.x * predictionSeconds;
-            targetAnchorWorld.y += localState->velocity.z * predictionSeconds;
+            targetAnchorWorld += targetVelocityWorld * predictionSeconds;
         }
 
         const glm::vec2 anchorDelta = targetAnchorWorld - followAnchorWorld;
@@ -703,15 +734,15 @@ void MapControl::RenderImage(ImTextureID imageTexture, glm::vec3 centerPoint, bo
             followAnchorWorld += anchorDelta * followBlend;
         }
 
-        const ImVec2 localPointMap = {
+        const ImVec2 followedPointMap = {
             (currentMap::configX + followAnchorWorld.x * currentMap::configScale) * zoomLevel,
             (currentMap::configY - followAnchorWorld.y * currentMap::configScale) * zoomLevel
         };
         const ImGuiViewport* viewport = ImGui::GetMainViewport();
         const ImVec2 windowSizeCenter = { ImGui::GetWindowSize().x * 0.5f, ImGui::GetWindowSize().y * 0.5f };
         imagePos = {
-            (windowSizeCenter.x - localPointMap.x) + viewport->WorkPos.x,
-            (windowSizeCenter.y - localPointMap.y) + viewport->WorkPos.y
+            (windowSizeCenter.x - followedPointMap.x) + viewport->WorkPos.x,
+            (windowSizeCenter.y - followedPointMap.y) + viewport->WorkPos.y
         };
     }
     else

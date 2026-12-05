@@ -479,8 +479,8 @@ void drawWidgetTopLoot()
 
                         if (focusLocation)
                         {
-                            mapGlobals::followLocal = false;
-                            mapGlobals::focusPoint = *focusLocation;
+                            mapGlobals::setFree();
+                            mapGlobals::setFocusPoint(*focusLocation);
                             mapGlobals::startLootFocusRipple(*focusLocation);
                         }
                     }
@@ -716,6 +716,33 @@ void drawWidgetPlayers()
                 }
 
                 ImGui::TableSetColumnIndex(1);
+
+                const bool isFollowed = cache.isLocal
+                    ? mapGlobals::isFollowingLocal()
+                    : mapGlobals::isFollowingPlayer(cache.instance);
+                if (isFollowed)
+                    ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
+
+                ImGui::PushID(reinterpret_cast<const void*>(static_cast<uintptr_t>(cache.instance)));
+                if (ImGui::SmallButton(ICON_FA_LOCATION_CROSSHAIRS "##follow_player"))
+                {
+                    mapGlobals::clearFocusPoint();
+                    if (isFollowed)
+                        mapGlobals::setFree();
+                    else if (cache.isLocal)
+                        mapGlobals::setFollowLocal();
+                    else
+                        mapGlobals::setFollowPlayer(cache.instance);
+                }
+                ImGui::PopID();
+
+                if (isFollowed)
+                    ImGui::PopStyleColor();
+
+                if (ImGui::IsItemHovered())
+                    ImGui::SetTooltip(isFollowed ? "Stop following" : cache.isLocal ? "Follow local player" : "Follow this player");
+
+                ImGui::SameLine(0.0f, 5.0f);
 
                 if (cache.isLocal)
                     ImGui::TextUnformatted("LocalPlayer");

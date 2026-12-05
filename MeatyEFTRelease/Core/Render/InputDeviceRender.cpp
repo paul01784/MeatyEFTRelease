@@ -811,6 +811,17 @@ void RenderInputDeviceWindow(bool* pOpen, float backgroundAlpha, const std::func
                 "Uses the valid player bone nearest the projected fireport endpoint. Disable it to use the selected AI and PMC bones below."
             );
 
+            ImGui::BeginDisabled(aimGlobals::aimClosestBoneToFireport);
+            configChanged |= ImGui::Checkbox("Weighted Bone Areas", &aimGlobals::aimWeightedBoneZones);
+            ImGui::EndDisabled();
+            ShowSettingsTooltip("Chooses a target area by its weight, then aims at the valid bone in that area nearest the fireport. Head includes head and neck; center includes pelvis, spine and arms; lower includes legs and feet.");
+            if (aimGlobals::aimWeightedBoneZones && !aimGlobals::aimClosestBoneToFireport)
+            {
+                configChanged |= ImGui::SliderInt("Head / Neck weight", &aimGlobals::headZonePercent, 0, 100);
+                configChanged |= ImGui::SliderInt("Center weight", &aimGlobals::centerZonePercent, 0, 100);
+                configChanged |= ImGui::SliderInt("Lower body weight", &aimGlobals::lowerZonePercent, 0, 100);
+            }
+
             const float boneComboWidth = ImGui::GetContentRegionAvail().x * 0.50f;
             ImGui::PushItemWidth(boneComboWidth);
             configChanged |= ShowBoneSelectionBox(aimGlobals::aiBone, "AI target bone");

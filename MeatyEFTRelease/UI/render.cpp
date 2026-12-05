@@ -121,7 +121,7 @@ void UpdateGymDiagnostics()
     if (!previousState.controllerValid && state.controllerValid)
         LOGS.logInfo("[Gym] QTEController found");
     if (!previousState.shrinkingCircleValid && state.shrinkingCircleValid)
-        LOGS.logInfo("[Gym] ShrinkingCircleQTE found via ", state.circleResolver);
+        LOGS.logInfo("[Gym] ShrinkingCircleQTE candidate found via ", state.circleResolver);
     if (!previousState.directObjectScanAttempted && state.directObjectScanAttempted)
         LOGS.logInfo("[Gym] Static QTE path unavailable; enabled Unity active-object fallback");
     if (previousState.shrinkingCircleValid && !state.shrinkingCircleValid)
@@ -690,10 +690,113 @@ constexpr double HolidaySleighTravelSeconds = 28.0;
 constexpr double HolidaySleighFrameSeconds = 0.13;
 constexpr float HolidaySleighSourceWidth = 1086.0f;
 constexpr float HolidaySleighSourceHeight = 241.0f;
+constexpr size_t WaitingSnowflakeCount = 150;
 constexpr std::array<int, 6> HolidaySleighResourceIds = {IDR_HOLIDAY_SLEIGH_FRAME_0, IDR_HOLIDAY_SLEIGH_FRAME_1, IDR_HOLIDAY_SLEIGH_FRAME_2,
                                                          IDR_HOLIDAY_SLEIGH_FRAME_3, IDR_HOLIDAY_SLEIGH_FRAME_4, IDR_HOLIDAY_SLEIGH_FRAME_5};
 
 std::array<PDIRECT3DTEXTURE9, HolidaySleighResourceIds.size()> holidaySleighFrames{};
+
+struct WaitingSnowflake
+{
+    float x = 0.0f;
+    float y = 0.0f;
+    float speed = 0.0f;
+    float drift = 0.0f;
+    float radius = 0.0f;
+    float phase = 0.0f;
+    ImU8 alpha = 0;
+};
+
+float SnowRandom(std::uint32_t& state)
+{
+    state = state * 1664525u + 1013904223u;
+    return static_cast<float>((state >> 8) & 0x00FFFFFFu) / static_cast<float>(0x01000000u);
+}
+
+void RenderWaitingSnow(bool active)
+{
+    static std::array<WaitingSnowflake, WaitingSnowflakeCount> snowflakes{};
+    static bool initialized = false;
+    static float elapsed = 0.0f;
+
+    if (!active)
+    {
+        initialized = false;
+        elapsed = 0.0f;
+        return;
+    }
+
+    const ImVec2 windowPosition = ImGui::GetWindowPos();
+    const ImVec2 windowSize = ImGui::GetWindowSize();
+    if (windowSize.x <= 1.0f || windowSize.y <= 1.0f)
+        return;
+
+    if (!initialized)
+    {
+        std::uint32_t randomState = 0x534E4F57u;
+        for (WaitingSnowflake& snowflake : snowflakes)
+        {
+            snowflake.x = SnowRandom(randomState) * windowSize.x;
+            snowflake.y = SnowRandom(randomState) * windowSize.y;
+            snowflake.speed = 22.0f + SnowRandom(randomState) * 42.0f;
+            snowflake.drift = 5.0f + SnowRandom(randomState) * 13.0f;
+            snowflake.radius = 0.8f + SnowRandom(randomState) * 1.9f;
+            snowflake.phase = SnowRandom(randomState) * 6.2831853f;
+            snowflake.alpha = static_cast<ImU8>(90.0f + SnowRandom(randomState) * 125.0f);
+        }
+        initialized = true;
+    }
+
+    const float deltaTime = std::clamp(ImGui::GetIO().DeltaTime, 0.0f, 0.05f);
+    elapsed += deltaTime;
+    ImDrawList* drawList = ImGui::GetWindowDrawList();
+    drawList->PushClipRect(windowPosition, ImVec2(windowPosition.x + windowSize.x, windowPosition.y + windowSize.y), true);
+
+    const float snowbankDepth = std::clamp(44.0f * globals::appTextScale, 38.0f, 66.0f);
+    const float snowbankTop = windowPosition.y + windowSize.y - snowbankDepth;
+    const ImU32 snowbankColour = IM_COL32(245, 249, 255, 255);
+    drawList->AddRectFilled(
+        ImVec2(windowPosition.x, snowbankTop),
+        ImVec2(windowPosition.x + windowSize.x, windowPosition.y + windowSize.y),
+        snowbankColour);
+
+    for (int moundIndex = 0, x = -28; static_cast<float>(x) < windowSize.x + 50.0f; ++moundIndex, x += 42)
+    {
+        const float radius = 28.0f + static_cast<float>((moundIndex * 17) % 18);
+        const float centreY = snowbankTop + radius * (0.36f + static_cast<float>((moundIndex * 7) % 5) * 0.025f);
+        drawList->AddCircleFilled(
+            ImVec2(windowPosition.x + static_cast<float>(x), centreY),
+            radius,
+            snowbankColour,
+            18);
+    }
+
+    for (size_t index = 0; index < snowflakes.size(); ++index)
+    {
+        WaitingSnowflake& snowflake = snowflakes[index];
+        snowflake.y += snowflake.speed * deltaTime;
+        snowflake.x += std::sin(elapsed * 0.7f + snowflake.phase) * snowflake.drift * deltaTime;
+
+        if (snowflake.y > windowSize.y + snowflake.radius)
+        {
+            std::uint32_t randomState = static_cast<std::uint32_t>(index * 2654435761u) ^ static_cast<std::uint32_t>(elapsed * 1000.0f);
+            snowflake.x = SnowRandom(randomState) * windowSize.x;
+            snowflake.y = -snowflake.radius;
+        }
+        if (snowflake.x < -snowflake.radius)
+            snowflake.x = windowSize.x + snowflake.radius;
+        else if (snowflake.x > windowSize.x + snowflake.radius)
+            snowflake.x = -snowflake.radius;
+
+        drawList->AddCircleFilled(
+            ImVec2(windowPosition.x + snowflake.x, windowPosition.y + snowflake.y),
+            snowflake.radius,
+            IM_COL32(245, 249, 255, snowflake.alpha),
+            8);
+    }
+
+    drawList->PopClipRect();
+}
 
 void ReleaseHolidaySleighAnimation()
 {
@@ -1079,19 +1182,32 @@ static void RenderMarkerEditorPanel()
     ImGui::SeparatorText(playerFuser ? "Player ESP" : (category == MarkerCategory::Crosshair ? "Crosshair" : "Marker"));
     if (!specializedMarker)
     {
-        int shape = static_cast<int>(view.shape);
-        static constexpr const char* ShapeNames[] = {"Circle", "Square", "Triangle", "Diamond", "Cross", "X"};
-        static constexpr const char* BtrShapeNames[] = {"Circle", "Square", "Triangle", "Diamond", "Cross", "X", "Tank"};
+        static constexpr MarkerShape StandardShapes[] = {MarkerShape::Circle, MarkerShape::Square, MarkerShape::Triangle, MarkerShape::Diamond, MarkerShape::Cross, MarkerShape::X};
+        static constexpr MarkerShape BtrShapes[] = {MarkerShape::Circle, MarkerShape::Square, MarkerShape::Triangle, MarkerShape::Diamond, MarkerShape::Cross, MarkerShape::X, MarkerShape::Tank};
+        static constexpr MarkerShape CorpseShapes[] = {MarkerShape::Circle, MarkerShape::Square, MarkerShape::Triangle, MarkerShape::Diamond, MarkerShape::Cross, MarkerShape::X, MarkerShape::SkullCrossbones};
         const bool btrMarker = playerMarker && playerType == static_cast<int>(PlayerMarkerType::Btr);
+        const MarkerShape* availableShapes = category == MarkerCategory::Corpse ? CorpseShapes : (btrMarker ? BtrShapes : StandardShapes);
+        const int availableShapeCount = category == MarkerCategory::Corpse ? IM_ARRAYSIZE(CorpseShapes) : (btrMarker ? IM_ARRAYSIZE(BtrShapes) : IM_ARRAYSIZE(StandardShapes));
         beginRow("Shape");
         ImGui::SetNextItemWidth(controlWidth);
-        if (ImGui::Combo("##shape", &shape, btrMarker ? BtrShapeNames : ShapeNames, btrMarker ? IM_ARRAYSIZE(BtrShapeNames) : IM_ARRAYSIZE(ShapeNames)))
+        if (ImGui::BeginCombo("##shape", MarkerShapeName(view.shape)))
         {
-            if (playerMarker)
-                playerMarker->shape = static_cast<MarkerShape>(shape);
-            else
-                baseView.shape = static_cast<MarkerShape>(shape);
-            changed = true;
+            for (int index = 0; index < availableShapeCount; ++index)
+            {
+                const MarkerShape candidate = availableShapes[index];
+                const bool selected = view.shape == candidate;
+                if (ImGui::Selectable(MarkerShapeName(candidate), selected))
+                {
+                    if (playerMarker)
+                        playerMarker->shape = candidate;
+                    else
+                        baseView.shape = candidate;
+                    changed = true;
+                }
+                if (selected)
+                    ImGui::SetItemDefaultFocus();
+            }
+            ImGui::EndCombo();
         }
         beginRow("Size");
         ImGui::SetNextItemWidth(controlWidth);
@@ -1159,30 +1275,38 @@ static void RenderMarkerEditorPanel()
     if (hasLabel)
     {
         ImGui::SeparatorText("Label");
-        beginRow("Font size");
-        ImGui::SetNextItemWidth(controlWidth);
-        changed |= ImGui::SliderFloat("##fontSize", &baseView.fontSize, 8.0f, 32.0f, "%.0f px");
-        beginRow("Use marker colour");
-        changed |= ImGui::Checkbox("##useMarkerColour", &style.useMarkerColourForText);
-        if (!style.useMarkerColourForText)
+        if (category == MarkerCategory::Corpse)
         {
-            beginRow("Text colour");
-            changed |= colourButton("textColour", &style.textColour);
+            beginRow("Show corpse text");
+            changed |= ImGui::Checkbox("##showCorpseText", &baseView.showText);
         }
-        beginRow("Text outline");
-        changed |= ImGui::Checkbox("##textOutline", &style.textOutline);
-        beginRow("Text shadow");
-        changed |= ImGui::Checkbox("##textShadow", &style.textShadow);
-        if (style.textOutline || style.textShadow)
+        if (category != MarkerCategory::Corpse || baseView.showText)
         {
-            beginRow("Effect colour");
-            changed |= colourButton("effectColour", &style.textOutlineColour);
-        }
-        if (style.textShadow)
-        {
-            beginRow("Shadow offset");
+            beginRow("Font size");
             ImGui::SetNextItemWidth(controlWidth);
-            changed |= ImGui::SliderFloat("##shadowOffset", &style.shadowOffset, 1.0f, 6.0f, "%.1f px");
+            changed |= ImGui::SliderFloat("##fontSize", &baseView.fontSize, 8.0f, 32.0f, "%.0f px");
+            beginRow("Use marker colour");
+            changed |= ImGui::Checkbox("##useMarkerColour", &style.useMarkerColourForText);
+            if (!style.useMarkerColourForText)
+            {
+                beginRow("Text colour");
+                changed |= colourButton("textColour", &style.textColour);
+            }
+            beginRow("Text outline");
+            changed |= ImGui::Checkbox("##textOutline", &style.textOutline);
+            beginRow("Text shadow");
+            changed |= ImGui::Checkbox("##textShadow", &style.textShadow);
+            if (style.textOutline || style.textShadow)
+            {
+                beginRow("Effect colour");
+                changed |= colourButton("effectColour", &style.textOutlineColour);
+            }
+            if (style.textShadow)
+            {
+                beginRow("Shadow offset");
+                ImGui::SetNextItemWidth(controlWidth);
+                changed |= ImGui::SliderFloat("##shadowOffset", &style.shadowOffset, 1.0f, 6.0f, "%.1f px");
+            }
         }
     }
 
@@ -1286,7 +1410,8 @@ static void RenderMarkerEditorPanel()
     else
     {
         DrawMarkerEditorPreviewShape(drawList, centre, view, style, *markerColour);
-        DrawMarkerEditorPreviewText(drawList, ImVec2(centre.x, centre.y + view.size + 8.0f), view, style, *markerColour, MarkerCategoryName(category));
+        if (category != MarkerCategory::Corpse || view.showText)
+            DrawMarkerEditorPreviewText(drawList, ImVec2(centre.x, centre.y + view.size + 8.0f), view, style, *markerColour, MarkerCategoryName(category));
     }
     drawList->PopClipRect();
     ImGui::Dummy(canvasSize);
@@ -1509,7 +1634,7 @@ static void renderMenuSettings()
                 g_DogTagAPI.setApiKey(globals::dogTagAPIKey);
                 configManager.SaveConfig();
                 apiKeyChecked = false;
-                apiKeyStatus = "Saved — not checked";
+                apiKeyStatus = "Saved â€” not checked";
                 apiKeyError.clear();
             }
             ImGui::SameLine();
@@ -1809,7 +1934,7 @@ static void renderMenuSettings()
                 saveIfChanged(menuLayout::SliderIntRow("Friends length", "friendAimLine", &radarGlobals::friendAimLine, 4, 500, "%d px"));
                 saveIfChanged(menuLayout::SliderIntRow("Enemies length", "enemyAimLine", &radarGlobals::enemyAimLine, 4, 500, "%d px"));
                 saveIfChanged(menuLayout::ToggleFloatSliderRow("Extend aimlines", "aimLineTargets", &radarGlobals::drawAimLineTargets, "Target angle",
-                                                               &radarGlobals::aimLineTargetAngle, 1.0f, 20.0f, "%.1f°", true));
+                                                               &radarGlobals::aimLineTargetAngle, 1.0f, 20.0f, "%.1fÂ°", true));
 
                 ImGui::BeginDisabled(!radarGlobals::drawAimLineTargets);
                 saveIfChanged(menuLayout::SliderIntRow("Looking at you range", "aimTargetRange", &radarGlobals::aimLineTargetMaxDistance, 10, 2000, "%d m"));
@@ -1923,54 +2048,77 @@ static void renderMenuSettings()
         const std::vector<HideoutNeededItem> selectedHideoutItems = HIDEOUT_OVERVIEW.GetSelectedNeededItems();
         const bool inHideout = state.hideoutAreaValid || Utils::valid_pointer(overview.hideoutController);
         const bool inputDeviceReady = inputDevice.IsConnected();
-        const bool resolverReady = state.hideoutAreaValid && state.typeInfoValid && state.overlayClassValid && state.qteControllerClassValid &&
-                                   state.shrinkingCircleClassValid && state.staticFieldsValid && state.controllerValid;
-        const bool diagnosticEligible = hideoutGlobals::gymEnabled && !inRaid && dmaReady;
+        const bool resolverReady = state.resolverReady;
         const bool canEnableAutoPress = dmaReady && inputDeviceReady && !inRaid;
 
-        std::string status = "Visit the Hideout, then enable Gym AutoPress";
+        std::string status = "Gym AutoPress is off";
+        std::string nextAction = Utils::valid_pointer(overview.hideoutController)
+            ? "Enable Gym AutoPress; the Hideout scan has already prepared its controller."
+            : "Run Scan Hideout, then enable Gym AutoPress.";
         ImVec4 statusColour(0.48f, 0.48f, 0.46f, 1.0f);
         if (!dmaReady)
         {
-            status = "Connect DMA and start Escape from Tarkov";
+            status = "Gym AutoPress unavailable";
+            nextAction = "Connect DMA and start Escape from Tarkov.";
             statusColour = ImVec4(1.00f, 0.75f, 0.20f, 1.00f);
         }
         else if (!inputDeviceReady)
         {
-            status = "Connect MAKCU or Ferrum before enabling Gym AutoPress";
+            status = "Gym AutoPress unavailable";
+            nextAction = "Connect MAKCU or Ferrum before enabling AutoPress.";
             statusColour = ImVec4(1.00f, 0.75f, 0.20f, 1.00f);
         }
         else if (inRaid)
         {
-            status = "Leave the raid and visit the Hideout";
+            status = "Gym AutoPress paused during raids";
+            nextAction = "Leave the raid and enter the Hideout.";
             statusColour = ImVec4(1.00f, 0.25f, 0.25f, 1.00f);
         }
         else if (hideoutGlobals::gymAutoClick && !inHideout)
         {
-            status = "Waiting for the Hideout to resolve";
+            status = "Preparing 1/2 - locating the Hideout controller";
+            nextAction = "Stay in the Hideout, or run Scan Hideout to prepare it immediately.";
+            statusColour = ImVec4(1.00f, 0.75f, 0.20f, 1.00f);
+        }
+        else if (hideoutGlobals::gymAutoClick && !state.controllerValid)
+        {
+            status = "Preparing 2/2 - connecting to QTEController";
+            nextAction = "Open Debug to see the Gym controller stage.";
             statusColour = ImVec4(1.00f, 0.75f, 0.20f, 1.00f);
         }
         else if (hideoutGlobals::gymAutoClick && !resolverReady)
         {
-            status = "Hideout found - resolving Gym AutoPress";
+            status = "Gym resolver is not ready";
+            nextAction = "Open Debug to see which live resolver stage is waiting.";
             statusColour = ImVec4(1.00f, 0.75f, 0.20f, 1.00f);
         }
-        else if (hideoutGlobals::gymAutoClick && state.shrinkingCircleValid)
+        else if (hideoutGlobals::gymAutoClick && state.workoutActive)
         {
-            status = state.autoClickStatus.empty() ? "Gym game active - waiting for success window" : state.autoClickStatus;
+            status = state.circleScaleValid
+                ? (state.autoClickStatus.empty() ? "Workout detected - watching the success window" : state.autoClickStatus)
+                : "Workout detected - resolving the circle scale";
+            nextAction = state.circleScaleValid
+                ? "Continue the workout; AutoPress will click once inside the success window."
+                : "No action needed; AutoPress is resolving the live circle.";
             statusColour = state.predictedSuccess ? ImVec4(0.20f, 1.00f, 0.35f, 1.00f) : ImVec4(0.35f, 0.82f, 1.00f, 1.00f);
+        }
+        else if (hideoutGlobals::gymAutoClick && state.spawnedListValid && state.spawnedCount > 0)
+        {
+            status = "Spawned QTE present - resolving live component";
+            nextAction = "Debug shows the spawned object's components and resolution status.";
+            statusColour = ImVec4(1.00f, 0.75f, 0.20f, 1.00f);
         }
         else if (hideoutGlobals::gymAutoClick)
         {
-            status = "Ready - start the gym game";
+            status = "Armed - waiting for a Gym workout";
+            nextAction = "Start the workout; AutoPress is watching the spawned QTE list.";
             statusColour = ImVec4(0.20f, 1.00f, 0.35f, 1.00f);
         }
 
         const auto drawStatus = [&]()
         {
-            ImGui::TextUnformatted("Status:");
-            ImGui::SameLine();
             ImGui::TextColored(statusColour, "%s", status.c_str());
+            ImGui::TextWrapped("Next: %s", nextAction.c_str());
         };
 
         if (ImGui::BeginTabBar("##hideoutTabs", ImGuiTabBarFlags_FittingPolicyResizeDown))
@@ -1984,14 +2132,28 @@ static void renderMenuSettings()
                     if (ImGui::Button(scanning ? "Scanning..." : "Scan Hideout", ImVec2(150.0f, 0.0f)))
                         HIDEOUT_OVERVIEW.RequestScan();
                     ImGui::EndDisabled();
-                    ImGui::SameLine();
                     ImGui::TextColored(HideoutScanColour(overview.state), "%s", overview.message.c_str());
-                    if (inRaid)
-                        ImGui::TextDisabled("Leave the raid and enter the Hideout before scanning.");
-                    else if (!dmaReady)
-                        ImGui::TextDisabled("Waiting for DMA and the Escape from Tarkov process.");
-                    else
-                        ImGui::TextDisabled("One-shot scan: reads every Hideout zone and the requirements for its next upgrade level.");
+                    if (!overview.diagnostics.empty() && ImGui::CollapsingHeader("Scanner diagnostics"))
+                    {
+                        if (ImGui::SmallButton("Copy diagnostics"))
+                        {
+                            std::string diagnosticsText;
+                            for (const std::string& line : overview.diagnostics)
+                            {
+                                diagnosticsText += line;
+                                diagnosticsText.push_back('\n');
+                            }
+                            ImGui::SetClipboardText(diagnosticsText.c_str());
+                        }
+                        ImGui::SameLine();
+                        ImGui::TextDisabled("%zu lines", overview.diagnostics.size());
+                        ImGui::BeginChild("##hideoutScannerDiagnostics", ImVec2(0.0f, 220.0f), true, ImGuiWindowFlags_HorizontalScrollbar);
+                        for (const std::string& line : overview.diagnostics)
+                            ImGui::TextUnformatted(line.c_str());
+                        if (scanning)
+                            ImGui::SetScrollHereY(1.0f);
+                        ImGui::EndChild();
+                    }
                 }
 
                 if (overview.state == HideoutScanState::Complete && !overview.zones.empty())
@@ -2012,7 +2174,7 @@ static void renderMenuSettings()
                         : 1.0f;
                     const std::string progressText = std::to_string(overview.fulfilledRequirements) + " / " + std::to_string(overview.totalRequirements) + " next-level requirements ready";
                     ImGui::ProgressBar(requirementProgress, ImVec2(-FLT_MIN, 0.0f), progressText.c_str());
-                    ImGui::TextDisabled("Scanned %d Unity objects and %d area entries in %.1f ms.", overview.objectsScanned, overview.dictionaryCount, overview.scanMilliseconds);
+                    ImGui::TextDisabled("Resolved through GameObjectManager and read %d area entries in %.1f ms.", overview.dictionaryCount, overview.scanMilliseconds);
 
                     if (ImGui::BeginTabBar("##hideoutOverviewZoneTabs", ImGuiTabBarFlags_FittingPolicyScroll))
                     {
@@ -2055,12 +2217,8 @@ static void renderMenuSettings()
                             {
                                 if (ImGui::BeginTable("##hideoutResolverDetails", 2, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingStretchProp))
                                 {
-                                    GymAddressRow("GameObjectManager", overview.gameObjectManager);
-                                    GymAddressRow("HideoutArea", overview.hideoutArea);
                                     GymAddressRow("HideoutController", overview.hideoutController);
                                     GymAddressRow("Area dictionary", overview.areasDictionary);
-                                    GymValueLabel("Objects scanned");
-                                    ImGui::Text("%d", overview.objectsScanned);
                                     GymValueLabel("Area entries");
                                     ImGui::Text("%d", overview.dictionaryCount);
                                     ImGui::EndTable();
@@ -2261,7 +2419,7 @@ static void renderMenuSettings()
                                 GYM.Configure(hideoutGlobals::gymEnabled, hideoutGlobals::gymAutoClick && inputDeviceReady, inRaid, dmaReady);
                             }
 
-                            ImGui::TextDisabled("Session only. Sends one input-device left click when the circle enters the calculated success window.");
+                            ImGui::TextDisabled("Arms a one-click watcher for the next Gym QTE. It only clicks when the shrinking circle enters the success window.");
                         }
 
                         if (menuLayout::Section("Status"))
@@ -2271,8 +2429,8 @@ static void renderMenuSettings()
                             {
                                 GymStageRow("DMA / game process", dmaReady, true);
                                 GymStageRow("MAKCU / Ferrum", inputDeviceReady, dmaReady);
-                                GymStageRow("Hideout", inHideout, hideoutGlobals::gymAutoClick && dmaReady && inputDeviceReady);
-                                GymStageRow("Gym resolver", resolverReady, hideoutGlobals::gymAutoClick && inHideout);
+                                GymStageRow("Hideout prepared", inHideout, hideoutGlobals::gymAutoClick && dmaReady && inputDeviceReady);
+                                GymStageRow("Live QTE watcher", resolverReady, hideoutGlobals::gymAutoClick && inHideout);
                                 ImGui::EndTable();
                             }
                         }
@@ -2283,133 +2441,145 @@ static void renderMenuSettings()
                     if (ImGui::BeginTabItem("Debug"))
                     {
                         drawStatus();
-                        if (menuLayout::BeginTwoColumns("##gymColumns"))
-                        {
-                    menuLayout::NextColumn();
-                    if (menuLayout::Section("Runtime"))
-                    {
-                        if (ImGui::BeginTable("##gymRuntime", 2, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingStretchProp))
-                        {
-                            GymBoolRow("In Raid", inRaid);
-                            GymBoolRow("DMA / process ready", dmaReady);
-                            GymBoolRow("In Hideout", inHideout);
-                            GymBoolRow("Gym QTE Active", state.shrinkingCircleValid);
-                            GymBoolRow("Auto Click Enabled", state.autoClickEnabled);
-                            GymBoolRow("Input Device Connected", state.inputDeviceConnected);
-                            GymValueLabel("Successful Auto Clicks");
-                            ImGui::Text("%llu", static_cast<unsigned long long>(state.autoClickCount));
-                            GymBoolRow("Last Auto Click", state.lastAutoClickSucceeded);
-                            GymValueLabel("Auto Click Status");
-                            ImGui::TextWrapped("%s", state.autoClickStatus.c_str());
-                            GymValueLabel("Last Click Event");
-                            ImGui::TextWrapped("%s", state.lastAutoClickEvent.empty() ? "-" : state.lastAutoClickEvent.c_str());
-                            ImGui::EndTable();
-                        }
-                    }
 
-                    if (menuLayout::Section("Resolver"))
-                    {
-                        if (ImGui::BeginTable("##gymResolver", 2, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingStretchProp))
+                        if (menuLayout::Section("Preparation"))
                         {
-                            GymStageRow("GameObjectManager", state.gameObjectManagerValid, !hideoutGlobals::gymEnabled || !dmaReady);
-                            GymStageRow("Object crawl", state.hideoutScanAttempted, !state.gameObjectManagerValid);
-                            GymStageRow("Active object list", state.objectListValid, !state.gameObjectManagerValid);
-                            GymStageRow("Hideout marker", state.hideoutAreaValid, !state.objectListValid);
-                            GymStageRow("TypeInfoTable", state.typeInfoValid, !diagnosticEligible);
-                            GymStageRow("Overlay class", state.overlayClassValid, !diagnosticEligible || !state.typeInfoValid);
-                            GymStageRow("QTEController class", state.qteControllerClassValid, !diagnosticEligible || !state.typeInfoValid);
-                            GymStageRow("ShrinkingCircle class", state.shrinkingCircleClassValid, !diagnosticEligible || !state.typeInfoValid);
-                            GymStageRow("static_fields", state.staticFieldsValid, !diagnosticEligible || !state.overlayClassValid);
-                            GymStageRow("QTEController", state.controllerValid,
-                                        !diagnosticEligible || !state.staticFieldsValid || !Utils::valid_pointer(state.qteController));
-                            GymStageRow("spawnedQtes", state.spawnedListValid, !diagnosticEligible || !state.controllerValid);
-                            GymStageRow("Live object fallback", state.circleResolvedByObjectScan, !state.directObjectScanAttempted);
-                            GymStageRow("ShrinkingCircle", state.shrinkingCircleValid, true);
-                            GymStageRow("Circle scale", state.circleScaleValid, !state.shrinkingCircleValid);
-                            ImGui::EndTable();
+                            if (ImGui::BeginTable("##gymPreparation", 2, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingStretchProp))
+                            {
+                                GymStageRow("DMA / game process", dmaReady, true);
+                                GymStageRow("Input device", inputDeviceReady, dmaReady);
+                                GymStageRow("HideoutController", Utils::valid_pointer(state.hideoutController), hideoutGlobals::gymAutoClick && dmaReady);
+                                GymStageRow("Gym area", state.hideoutAreaValid && Utils::valid_pointer(state.hideoutController), true);
+                                GymStageRow("QTEController", state.controllerValid, true);
+                                GymStageRow("Circle class", state.shrinkingCircleClassValid, state.typeInfoValid);
+                                GymStageRow("Live QTE list", state.spawnedListValid, state.controllerValid);
+                                GymStageRow("Live QTE resolved", state.workoutActive, true);
+                                GymBoolRow("Scale movement observed", state.circleAnimating);
+                                GymStageRow("Circle scale readable", state.workoutActive && state.circleScaleValid, true);
+                                ImGui::EndTable();
+                            }
                         }
-                    }
 
-                    menuLayout::NextColumn();
-                    if (menuLayout::Section("Gym QTE Debug"))
-                    {
-                        if (ImGui::BeginTable("##gymPointers", 2, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingStretchProp))
+                        if (menuLayout::Section("Controller chain"))
                         {
-                            GymAddressRow("TypeInfoTable", state.typeInfoTable);
-                            GymAddressRow("Overlay class", state.overlayClass);
-                            GymAddressRow("QTEController class", state.qteControllerClass);
-                            GymAddressRow("ShrinkingCircle class", state.shrinkingCircleClass);
-                            GymAddressRow("static_fields", state.staticFields);
-                            GymAddressRow("static_fields offset", state.staticFieldsOffset);
-                            GymAddressRow("QTEController", state.qteController);
-                            GymAddressRow("_spawnedQtes", state.spawnedQtes);
-                            GymValueLabel("Spawned count");
-                            ImGui::Text("%d", state.spawnedCount);
-                            GymValueLabel("Spawned runtime types");
-                            ImGui::TextWrapped("%s", state.spawnedClassNames.empty() ? "-" : state.spawnedClassNames.c_str());
-                            GymValueLabel("Direct objects checked");
-                            ImGui::Text("%d", state.directObjectScanCount);
-                            GymAddressRow("ShrinkingCircleQTE", state.shrinkingCircle);
-                            GymValueLabel("Circle resolver");
-                            ImGui::TextUnformatted(state.circleResolver.empty() ? "-" : state.circleResolver.c_str());
-                            ImGui::EndTable();
+                            if (ImGui::BeginTable("##gymControllerChain", 2, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingStretchProp))
+                            {
+                                GymAddressRow("HideoutController", state.hideoutController);
+                                GymAddressRow("Gym area", state.hideoutArea);
+                                GymAddressRow("WorkoutBehaviour", state.workoutBehaviour);
+                                GymAddressRow("QTEController", state.qteController);
+                                GymAddressRow("ShrinkingCircle class", state.shrinkingCircleClass);
+                                GymValueLabel("QTE templates");
+                                ImGui::Text("%d entries / %d action pointers", state.qteTemplateCount, state.qteTemplateCircleActions);
+                                GymValueLabel("Template resolver");
+                                ImGui::TextWrapped("%s", state.qteTemplateStatus.empty() ? "-" : state.qteTemplateStatus.c_str());
+                                GymAddressRow("Template action (diagnostic only)", state.templateCircle);
+                                GymAddressRow("Template native component", state.templateNative);
+                                GymValueLabel("Component link");
+                                ImGui::TextWrapped("%s", state.componentLinkStatus.empty() ? "Waiting for template" : state.componentLinkStatus.c_str());
+                                GymValueLabel("Component link log");
+                                ImGui::TextWrapped("%s", state.componentLinkLog.empty() ? "-" : state.componentLinkLog.c_str());
+                                GymValueLabel("QTE data");
+                                ImGui::Text("%d records / %d Gym / %d events", state.qteDataCount, state.gymQteDataCount, state.quickTimeEventCount);
+                                GymValueLabel("QTE data details");
+                                ImGui::TextWrapped("%s", state.qteDataStatus.empty() ? "-" : state.qteDataStatus.c_str());
+                                GymValueLabel("Resolver stage");
+                                ImGui::TextWrapped("%s", state.controllerResolver.empty() ? "-" : state.controllerResolver.c_str());
+                                ImGui::EndTable();
+                            }
                         }
-                    }
 
-                    if (menuLayout::Section("Circle"))
-                    {
-                        if (ImGui::BeginTable("##gymCircle", 2, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingStretchProp))
+                        if (menuLayout::Section("Live QTE"))
                         {
-                            GymValueLabel("Speed");
-                            ImGui::Text("%.6f", state.speed);
-                            GymValueLabel("SuccessRange X");
-                            ImGui::Text("%.6f", state.successRange.x);
-                            GymValueLabel("SuccessRange Y");
-                            ImGui::Text("%.6f", state.successRange.y);
-                            GymValueLabel("Current Scale X");
-                            ImGui::Text("%.6f", state.circleScale.x);
-                            GymValueLabel("Current Scale Y");
-                            ImGui::Text("%.6f", state.circleScale.y);
-                            GymValueLabel("Current Scale Z");
-                            ImGui::Text("%.6f", state.circleScale.z);
-                            GymBoolRow("Scale Valid", state.circleScaleValid);
-                            GymBoolRow("Predicted Success", state.predictedSuccess);
-                            GymValueLabel("Active Window Min");
-                            ImGui::Text("%.6f", state.successWindowMinimum);
-                            GymValueLabel("Active Window Max");
-                            ImGui::Text("%.6f", state.successWindowMaximum);
-                            GymBoolRow("Using Calculated Window", state.calculatedSuccessWindow);
-                            GymValueLabel("Min Scale");
-                            ImGui::Text("%.6f", state.minScale);
-                            GymValueLabel("Success Start Scale");
-                            ImGui::Text("%.6f", state.successStartScale);
-                            GymValueLabel("Success End Scale");
-                            ImGui::Text("%.6f", state.successEndScale);
-                            GymValueLabel("Target Input");
-                            ImGui::Text("%d", state.targetInput);
-                            GymBoolRow("Game Is Success", state.isSuccess);
-                            ImGui::EndTable();
+                            if (ImGui::BeginTable("##gymLiveQte", 2, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingStretchProp))
+                            {
+                                GymAddressRow("spawnedQtes", state.spawnedQtes);
+                                GymValueLabel("Collection type");
+                                ImGui::TextUnformatted(state.spawnedCollectionType.empty() ? "-" : state.spawnedCollectionType.c_str());
+                                GymValueLabel("Collection layout");
+                                ImGui::TextUnformatted(state.spawnedCollectionLayout.empty() ? "-" : state.spawnedCollectionLayout.c_str());
+                                GymValueLabel("QTE list entries");
+                                ImGui::Text("%d", state.spawnedCount);
+                                GymValueLabel("Spawned classes");
+                                ImGui::TextWrapped("%s", state.spawnedClassNames.empty() ? "-" : state.spawnedClassNames.c_str());
+                                GymValueLabel("Child search");
+                                ImGui::TextWrapped("%s", state.childSearchStatus.empty() ? "-" : state.childSearchStatus.c_str());
+                                GymValueLabel("Recent GOM checked");
+                                ImGui::Text("%d", state.directObjectScanCount);
+                                GymValueLabel("Last update");
+                                ImGui::Text("%.1f ms", state.updateMilliseconds);
+                                GymValueLabel("Scale sample interval");
+                                ImGui::Text("%.1f ms", state.sampleIntervalMilliseconds);
+                                GymBoolRow("Validated component reused", state.liveComponentCached);
+                                GymAddressRow("Live ShrinkingCircleQTE", state.shrinkingCircleValid ? state.shrinkingCircle : 0);
+                                GymValueLabel("Live selection");
+                                ImGui::TextUnformatted(state.workoutActive ? "Resolved from spawned list" : state.spawnedCount > 0 ? "Resolving spawned component" : "No spawned QTE");
+                                GymValueLabel("Circle source");
+                                ImGui::TextUnformatted(state.circleResolver.empty() ? "-" : state.circleResolver.c_str());
+                                GymValueLabel("Scale source");
+                                ImGui::TextUnformatted(state.scaleResolver.empty() ? "-" : state.scaleResolver.c_str());
+                                GymValueLabel("Current scale");
+                                if (state.circleScaleValid)
+                                    ImGui::Text("%.6f", state.circleScale.x);
+                                else
+                                    ImGui::TextDisabled("N/A");
+                                GymValueLabel("Dynamic outer scale");
+                                if (state.outerCircleScaleValid)
+                                    ImGui::Text("%.6f, %.6f, %.6f", state.outerCircleScale.x, state.outerCircleScale.y, state.outerCircleScale.z);
+                                else
+                                    ImGui::TextUnformatted("unavailable");
+                                GymValueLabel("Initial outer scale");
+                                ImGui::Text("%.6f, %.6f, %.6f", state.initialDynamicOuterScale.x, state.initialDynamicOuterScale.y, state.initialDynamicOuterScale.z);
+                                GymBoolRow("Initial state cached", state.initialStateCached);
+                                GymValueLabel("Dynamic image fill probe");
+                                if (state.dynamicImageFillValid)
+                                    ImGui::Text("%.6f", state.dynamicImageFill);
+                                else
+                                    ImGui::TextUnformatted("unavailable");
+                                GymValueLabel("Success window");
+                                ImGui::Text("%.6f - %.6f", state.successWindowMinimum, state.successWindowMaximum);
+                                GymBoolRow("Calculated window", state.calculatedSuccessWindow);
+                                GymBoolRow("Inside success window", state.predictedSuccess);
+                                ImGui::EndTable();
+                            }
                         }
-                    }
 
-                    if (menuLayout::Section("Unity"))
-                    {
-                        if (ImGui::BeginTable("##gymUnity", 2, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingStretchProp))
+                        if (ImGui::CollapsingHeader("Fallback diagnostics"))
                         {
-                            GymAddressRow("Dynamic Circle Image", state.dynamicCircleImage);
-                            GymAddressRow("Dynamic Circle Transform", state.dynamicCircleTransform);
-                            GymAddressRow("Dynamic Inner Border", state.dynamicCircleInnerBorder);
-                            GymValueLabel("Scale resolver");
-                            ImGui::TextUnformatted(state.scaleResolver.empty() ? "-" : state.scaleResolver.c_str());
-                            GymAddressRow("Transform data", state.transformData);
-                            GymAddressRow("Transform vertices", state.transformVertices);
-                            GymValueLabel("Transform index");
-                            ImGui::Text("%d", state.transformIndex);
-                            GymBoolRow("Transform access valid", state.transformAccessValid);
-                            ImGui::EndTable();
+                            if (ImGui::BeginTable("##gymFallback", 2, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingStretchProp))
+                            {
+                                GymAddressRow("GameObjectManager", state.gameObjectManager);
+                                GymValueLabel("GOM objects checked");
+                                ImGui::Text("%d", state.directObjectScanCount);
+                                GymValueLabel("Worker updates");
+                                ImGui::Text("%llu", static_cast<unsigned long long>(state.updateSerial));
+                                ImGui::EndTable();
+                            }
                         }
-                    }
-                            menuLayout::EndTwoColumns();
+
+                        if (menuLayout::Section("AutoPress activity"))
+                        {
+                            if (ImGui::BeginTable("##gymAutoPressActivity", 2, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingStretchProp))
+                            {
+                                GymBoolRow("Enabled", state.autoClickEnabled);
+                                GymBoolRow("Input connected", state.inputDeviceConnected);
+                                GymValueLabel("Clicks sent");
+                                ImGui::Text("%llu", static_cast<unsigned long long>(state.autoClickCount));
+                                GymBoolRow("Last input dispatch succeeded", state.lastAutoClickSucceeded);
+                                GymValueLabel("Last scale read to click call");
+                                ImGui::Text("%.2f ms", state.lastClickSampleAgeMilliseconds);
+                                GymValueLabel("Last click call (includes hold/release)");
+                                ImGui::Text("%.1f ms", state.lastClickDurationMilliseconds);
+                                GymValueLabel("Current activity");
+                                ImGui::TextWrapped("%s", state.autoClickStatus.empty() ? "-" : state.autoClickStatus.c_str());
+                                GymValueLabel("Last click event");
+                                ImGui::TextWrapped("%s", state.lastAutoClickEvent.empty() ? "-" : state.lastAutoClickEvent.c_str());
+                                GymValueLabel("Last completed circle");
+                                ImGui::TextWrapped("%s", state.lastCircleTiming.empty() ? "Waiting for a completed circle" : state.lastCircleTiming.c_str());
+                                GymValueLabel("Circle timing log");
+                                ImGui::TextWrapped("%s", state.circleTimingLog.empty() ? "Disabled" : state.circleTimingLog.c_str());
+                                ImGui::EndTable();
+                            }
                         }
                         ImGui::EndTabItem();
                     }
@@ -2446,6 +2616,8 @@ static void renderMenuSettings()
             if (keyManager::DrawKeyBindingRow(keyGlobals::aimKey, "Aim key"))
                 configManager.SaveConfig();
             if (keyManager::DrawKeyBindingRow(keyGlobals::toggleFollow, "Toggle follow"))
+                configManager.SaveConfig();
+            if (keyManager::DrawKeyBindingRow(keyGlobals::followPlayerInFov, "Follow player in FOV"))
                 configManager.SaveConfig();
             if (keyManager::DrawKeyBindingRow(keyGlobals::battleMode, "Battle mode"))
                 configManager.SaveConfig();
@@ -2513,6 +2685,9 @@ static void renderBottomInfo()
 {
     // view port
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
+    const bool waitingSnowVisible = !appGlobals::runRadar.load(std::memory_order_acquire);
+    if (waitingSnowVisible)
+        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.02f, 0.03f, 0.05f, 1.0f));
 
     // Render our app version always
     ImGui::SetCursorPos(ImVec2(viewport->Size.x - 150, viewport->Size.y - 30));
@@ -2525,6 +2700,9 @@ static void renderBottomInfo()
         ImGui::SetCursorPos(ImVec2(viewport->Size.x - viewport->Size.x + 20, viewport->Size.y - 30));
         ImGui::Text(mem.GetTrafficStatsString().c_str());
     }
+
+    if (waitingSnowVisible)
+        ImGui::PopStyleColor();
 }
 // Helper function to convert MessageLevel to string
 std::string messageLevelToString(MessageLevel level)
@@ -4912,8 +5090,8 @@ static void renderLeftIcons()
 
     if (leftButton(ICON_FK_STREET_VIEW, 0))
     {
-        mapGlobals::followLocal = !mapGlobals::followLocal;
-        mapGlobals::focusPoint = {0.f, 0.f, 0.f};
+        mapGlobals::toggleFollowLocal();
+        mapGlobals::clearFocusPoint();
     }
     showTooltip("Follow local");
 
@@ -5232,8 +5410,11 @@ static void renderMainScreen()
             Text = "Connected";
         }
 
+        const bool waitingForRaid = !appGlobals::runRadar.load(std::memory_order_acquire);
+        RenderWaitingSnow(waitingForRaid);
+
         // display text if not in raid or runRadar is not set true
-        if (!appGlobals::runRadar.load(std::memory_order_acquire))
+        if (waitingForRaid)
         {
             ImVec2 centerScreen = viewport->GetWorkCenter();
 

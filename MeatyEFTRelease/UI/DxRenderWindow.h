@@ -312,7 +312,7 @@ private:
 
     void RenderDrawCommands(const std::vector<DrawCommand>& commands, const DxWindowConfig& cfg, float scale);
     void RenderTextCommand(const DrawCommand& cmd, const DxWindowConfig& cfg, float scale, const glm::vec2* positionOverride = nullptr,
-        const glm::vec4* outlineColourOverride = nullptr, bool forceCentered = false);
+        const glm::vec4* outlineColourOverride = nullptr, bool forceCentered = false, bool forceVerticalCentered = false);
     void RenderMarkerWithTextCommand(const DrawCommand& cmd, const DxWindowConfig& cfg, float scale);
 
     DxWindowConfig GetConfigSnapshot() const;
@@ -390,6 +390,7 @@ private:
     Microsoft::WRL::ComPtr<ID2D1RenderTarget> m_d2dRenderTarget;
     Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> m_solidBrush;
     Microsoft::WRL::ComPtr<IDWriteFactory> m_dwriteFactory;
+    Microsoft::WRL::ComPtr<IDWriteFontCollection> m_fontAwesomeCollection;
 
     std::unordered_map<std::wstring, Microsoft::WRL::ComPtr<IDWriteTextFormat>> m_textFormatCache;
     std::unordered_map<std::wstring, CachedTextLayout> m_textLayoutCache;

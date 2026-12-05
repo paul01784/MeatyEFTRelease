@@ -22,6 +22,7 @@ namespace
         WindowsKey::LeftAlt,
         WindowsKey::LeftShift,
         WindowsKey::Enter,
+        WindowsKey::F10,
         WindowsKey::F11,
         WindowsKey::F12,
     };
@@ -39,6 +40,7 @@ namespace
         case WindowsKey::Mouse3: return "Mouse 3";
         case WindowsKey::Mouse4: return "Mouse 4";
         case WindowsKey::Enter: return "Enter";
+        case WindowsKey::F10: return "F10";
         case WindowsKey::F11: return "F11";
         case WindowsKey::F12: return "F12";
         default: return nullptr;

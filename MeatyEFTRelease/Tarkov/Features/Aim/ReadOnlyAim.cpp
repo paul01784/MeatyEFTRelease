@@ -13,6 +13,8 @@ ReadOnlyAim readOnlyAim;
 
 namespace
 {
+    enum AimBoneZone : std::size_t { HeadZone, CenterZone, LowerZone };
+
     constexpr std::array<boneListIndexes, 12> kAimBones =
     {
         boneListIndexes::Pelvis,
@@ -28,6 +30,23 @@ namespace
         boneListIndexes::RThigh,
         boneListIndexes::RFoot
     };
+
+    AimBoneZone ZoneForBone(boneListIndexes bone)
+    {
+        switch (bone)
+        {
+        case boneListIndexes::Head:
+        case boneListIndexes::Neck:
+            return HeadZone;
+        case boneListIndexes::LThigh:
+        case boneListIndexes::LFoot:
+        case boneListIndexes::RThigh:
+        case boneListIndexes::RFoot:
+            return LowerZone;
+        default:
+            return CenterZone;
+        }
+    }
 
 }
 
@@ -101,9 +120,12 @@ std::optional<TargetResult> ReadOnlyAim::buildTargetResult(const Player& entity,
     const bool ignoreClosestBone = entity.isAi
         ? aimGlobals::aiIgnoreClosestBone
         : aimGlobals::pmcIgnoreClosestBone;
-    const bool foundSelectedBone = useClosestBoneToFireport && !ignoreClosestBone
-        ? getClosestBoneToAimReference(entity, aimRef, camera, selectedBone, selectedBoneWorldPos)
-        : getSelectedBonePosition(entity, selectedBone, selectedBoneWorldPos);
+    const bool useWeightedZones = aimGlobals::aimWeightedBoneZones && !useClosestBoneToFireport;
+    const bool foundSelectedBone = useWeightedZones
+        ? getWeightedBoneToAimReference(entity, aimRef, camera, selectedBone, selectedBoneWorldPos)
+        : useClosestBoneToFireport && !ignoreClosestBone
+            ? getClosestBoneToAimReference(entity, aimRef, camera, selectedBone, selectedBoneWorldPos)
+            : getSelectedBonePosition(entity, selectedBone, selectedBoneWorldPos);
 
     if (!foundSelectedBone)
         return std::nullopt;
@@ -202,6 +224,69 @@ bool ReadOnlyAim::getClosestBoneToAimReference(const Player& entity, const glm::
     return foundBone;
 }
 
+bool ReadOnlyAim::getWeightedBoneToAimReference(const Player& entity, const glm::vec2& aimRef, const CameraManagerState& camera, boneListIndexes& outBone, glm::vec3& outPosition) const
+{
+    std::array<int, 3> weights = {
+        (std::clamp)(aimGlobals::headZonePercent, 0, 100),
+        (std::clamp)(aimGlobals::centerZonePercent, 0, 100),
+        (std::clamp)(aimGlobals::lowerZonePercent, 0, 100)
+    };
+    int totalWeight = weights[HeadZone] + weights[CenterZone] + weights[LowerZone];
+    if (totalWeight == 0)
+    {
+        weights = { 1, 1, 1 };
+        totalWeight = 3;
+    }
+
+    AimBoneZone selectedZone = HeadZone;
+    const auto cachedZone = m_weightedZoneByInstance.find(entity.instance);
+    if (cachedZone != m_weightedZoneByInstance.end())
+        selectedZone = static_cast<AimBoneZone>(cachedZone->second);
+    else
+    {
+        std::uniform_int_distribution<int> distribution(0, totalWeight - 1);
+        int selection = distribution(m_weightedZoneRandom);
+        for (std::size_t zone = 0; zone < weights.size(); ++zone)
+        {
+            if (selection < weights[zone])
+            {
+                selectedZone = static_cast<AimBoneZone>(zone);
+                break;
+            }
+            selection -= weights[zone];
+        }
+        m_weightedZoneByInstance[entity.instance] = static_cast<int>(selectedZone);
+    }
+
+    bool foundBone = false;
+    float closestDistanceSq = std::numeric_limits<float>::max();
+    for (const boneListIndexes bone : kAimBones)
+    {
+        if (ZoneForBone(bone) != selectedZone)
+            continue;
+
+        glm::vec3 bonePosition{};
+        if (!getSelectedBonePosition(entity, bone, bonePosition))
+            continue;
+
+        glm::vec2 boneScreenPosition{};
+        if (!CameraManager::worldToScreen(camera, bonePosition, boneScreenPosition, espGlobals::gameRes.x, espGlobals::gameRes.y))
+            continue;
+
+        const glm::vec2 delta = boneScreenPosition - aimRef;
+        const float distanceSq = glm::dot(delta, delta);
+        if (!std::isfinite(distanceSq) || distanceSq >= closestDistanceSq)
+            continue;
+
+        closestDistanceSq = distanceSq;
+        outBone = bone;
+        outPosition = bonePosition;
+        foundBone = true;
+    }
+
+    return foundBone || getClosestBoneToAimReference(entity, aimRef, camera, outBone, outPosition);
+}
+
 std::optional<TargetResult> ReadOnlyAim::findBestTarget(const std::vector<Player>& snapshot, TargetMode mode, float maxDistance, float fovRadiusPx, const glm::vec2& aimRef, const CameraManagerState& camera, const PlayerLocalState& localState, const AimPredictionContext& prediction, bool useClosestBoneToFireport) const
 {
     std::optional<TargetResult> bestTarget;
@@ -286,6 +371,7 @@ void ReadOnlyAim::resetMovementState()
 void ReadOnlyAim::clearTargetState(bool keyIsHeld)
 {
     std::unique_lock lock(m_targetMutex);
+    m_weightedZoneByInstance.clear();
     m_liveTarget.reset();
     m_activeTarget.reset();
     m_lockedInstance = 0;
@@ -335,6 +421,13 @@ void ReadOnlyAim::aimTask()
     }
 
     const bool keyIsHeld = keyboard->IsKeyDown(static_cast<int>(keyGlobals::aimKey));
+    bool wasKeyHeld = false;
+    {
+        std::shared_lock lock(m_targetMutex);
+        wasKeyHeld = m_wasKeyHeld;
+    }
+    if (keyIsHeld != wasKeyHeld)
+        m_weightedZoneByInstance.clear();
 
     const CameraManagerSnapshot cameraSnapshot = cameraManagerTest.snapshot();
     if (!cameraSnapshot || !cameraSnapshot->valid) {
@@ -411,11 +504,9 @@ void ReadOnlyAim::aimTask()
         useClosestBoneToFireport);
 
     std::uint64_t lockedInstance = 0;
-    bool wasKeyHeld = false;
     {
         std::shared_lock lock(m_targetMutex);
         lockedInstance = m_lockedInstance;
-        wasKeyHeld = m_wasKeyHeld;
     }
 
     const bool keyJustPressed = keyIsHeld && !wasKeyHeld;

@@ -6,6 +6,8 @@
 
 #include <optional>
 #include <chrono>
+#include <random>
+#include <unordered_map>
 #include <glm/glm.hpp>
 #include "Ballistics.h"
 #include "../../Unity/cameraManager.h"
@@ -68,6 +70,10 @@ private:
                                       const CameraManagerState& camera,
                                       boneListIndexes& outBone, glm::vec3& outPosition) const;
 
+    bool getWeightedBoneToAimReference(const Player& entity, const glm::vec2& aimRef,
+                                       const CameraManagerState& camera,
+                                       boneListIndexes& outBone, glm::vec3& outPosition) const;
+
     std::optional<TargetResult> findBestTarget(const std::vector<Player>& snapshot, TargetMode mode,
                                                float maxDistance, float fovRadiusPx, const glm::vec2& aimRef,
                                                const CameraManagerState& camera,
@@ -95,6 +101,8 @@ private:
     std::uint64_t m_lockedInstance = 0;
 
     bool m_wasKeyHeld = false;
+    mutable std::unordered_map<std::uint64_t, int> m_weightedZoneByInstance;
+    mutable std::mt19937 m_weightedZoneRandom{ std::random_device{}() };
     glm::vec2 m_moveRemainder{};
     std::chrono::steady_clock::time_point m_lastMoveTime{};
     std::uint64_t m_lastMoveCameraVersion = 0;

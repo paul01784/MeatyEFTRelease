@@ -656,6 +656,7 @@
     <ClInclude Include="UI\Widgets\FuserWidget.h">
       <Filter>UI\Widgets</Filter>
     </ClInclude>
+    <ClInclude Include="UI\SupportDiagnostics.h" />
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="Core\Offsets\EftOffsetService.cpp">
@@ -856,6 +857,7 @@
     <ClCompile Include="UI\aimview.cpp">
       <Filter>UI</Filter>
     </ClCompile>
+    <ClCompile Include="UI\SupportDiagnostics.cpp" />
   </ItemGroup>
   <ItemGroup>
     <Font Include="UI\fonts\fa-solid-900.otf" />
@@ -1007,6 +1009,11 @@
     <None Include="external\glm\gtx\vector_query.inl" />
     <None Include="external\glm\gtx\wrap.inl" />
     <None Include="packages.config" />
+    <None Include="runtime\memprocfs\FTD3XX.dll" />
+    <None Include="runtime\memprocfs\FTD3XXWU.dll" />
+    <None Include="runtime\memprocfs\info.db" />
+    <None Include="runtime\memprocfs\leechcore.dll" />
+    <None Include="runtime\memprocfs\vmm.dll" />
   </ItemGroup>
   <ItemGroup>
     <Library Include="libs\leechcore.lib" />
@@ -1017,10 +1024,16 @@
     <ResourceCompile Include="MeatyEFTRelease.rc" />
   </ItemGroup>
   <ItemGroup>
-    <Image Include="UI\resources\MeatyEFT.ico" />
     <Image Include="bitmap1.bmp" />
     <Image Include="resources\MeatyEFT.png" />
     <Image Include="UI\resources\MeatyEFT.png" />
+    <Image Include="UI\resources\holiday_sleigh_0.png" />
+    <Image Include="UI\resources\holiday_sleigh_1.png" />
+    <Image Include="UI\resources\holiday_sleigh_2.png" />
+    <Image Include="UI\resources\holiday_sleigh_3.png" />
+    <Image Include="UI\resources\holiday_sleigh_4.png" />
+    <Image Include="UI\resources\holiday_sleigh_5.png" />
+    <Image Include="UI\resources\MeatyEFT_frozen.ico" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="Tarkov\Features\Visibility\AtlasVisibility.h">

@@ -1900,7 +1900,7 @@ loot::WantedLookup loot::buildWantedLookup() const
             if (filterItem.bsgid.empty())
                 continue;
 
-            lookup.activeFilterItems.emplace(filterItem.bsgid, filter.filterColour);
+            lookup.activeFilterItems.emplace(filterItem.bsgid, WantedLookup::ActiveFilterItem{ filter.filterColour, filter.fuserDistance });
         }
     }
 
@@ -1936,7 +1936,14 @@ void loot::applyWantedState(LootEntity& lootItem, const WantedLookup& lookup) co
 {
     lootItem.filterWanted = false;
     lootItem.filterMatch = LootFilterMatch::None;
+    lootItem.filterFuserDistance = -1;
     lootItem.wanted = false;
+
+    if (const auto filterIt = lookup.activeFilterItems.find(lootItem.bsgId);
+        filterIt != lookup.activeFilterItems.end())
+    {
+        lootItem.filterFuserDistance = (std::clamp)(filterIt->second.fuserDistance, 5, 1000);
+    }
 
     glm::vec4 filterColour{};
 
@@ -1965,7 +1972,7 @@ void loot::applyWantedState(LootEntity& lootItem, const WantedLookup& lookup) co
         {
             lootItem.filterWanted = true;
             lootItem.filterMatch = LootFilterMatch::Other;
-            filterColour = filterIt->second;
+            filterColour = filterIt->second.colour;
         }
         else if (lookup.categoryLootIds.contains(lootItem.bsgId) ||
             (lookup.battlePassInfoDocumentsSelected &&

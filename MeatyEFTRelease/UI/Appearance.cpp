@@ -1,6 +1,7 @@
 #include "Appearance.h"
 
 #include "globals.h"
+#include "IconsFontAwesome7.h"
 #include "../external/nlohmann/json.hpp"
 
 #include <algorithm>
@@ -100,14 +101,18 @@ void ReadPalette(const nlohmann::json& colours)
 
 nlohmann::json ViewStyleJson(const MarkerViewStyle& style)
 {
-    return {{"shape", static_cast<int>(style.shape)}, {"size", style.size}, {"fontSize", style.fontSize}};
+    return {{"shape", static_cast<int>(style.shape)}, {"size", style.size}, {"fontSize", style.fontSize}, {"showText", style.showText}};
 }
 
-void ReadViewStyle(const nlohmann::json& json, MarkerViewStyle& style)
+void ReadViewStyle(const nlohmann::json& json, MarkerViewStyle& style, bool allowSkullCrossbones)
 {
-    style.shape = static_cast<MarkerShape>(std::clamp(json.value("shape", static_cast<int>(style.shape)), 0, 5));
+    const int shape = json.value("shape", static_cast<int>(style.shape));
+    style.shape = shape == static_cast<int>(MarkerShape::SkullCrossbones) && allowSkullCrossbones
+        ? MarkerShape::SkullCrossbones
+        : static_cast<MarkerShape>(std::clamp(shape, 0, 5));
     style.size = std::clamp(json.value("size", style.size), 3.0f, 30.0f);
     style.fontSize = std::clamp(json.value("fontSize", style.fontSize), 8.0f, 32.0f);
+    style.showText = json.value("showText", style.showText);
 }
 
 nlohmann::json PlayerMarkerStyleJson(const PlayerMarkerStyle& style)
@@ -146,12 +151,12 @@ nlohmann::json MarkerStyleJson(const MarkerStyle& style)
     };
 }
 
-void ReadMarkerStyle(const nlohmann::json& json, MarkerStyle& style)
+void ReadMarkerStyle(const nlohmann::json& json, MarkerStyle& style, bool allowSkullCrossbones)
 {
     if (const auto it = json.find("radar"); it != json.end() && it->is_object())
-        ReadViewStyle(*it, style.radar);
+        ReadViewStyle(*it, style.radar, allowSkullCrossbones);
     if (const auto it = json.find("fuser"); it != json.end() && it->is_object())
-        ReadViewStyle(*it, style.fuser);
+        ReadViewStyle(*it, style.fuser, allowSkullCrossbones);
     style.fillOpacity = std::clamp(json.value("fillOpacity", style.fillOpacity), 0.0f, 1.0f);
     style.markerOutline = json.value("markerOutline", style.markerOutline);
     style.markerOutlineThickness = std::clamp(json.value("markerOutlineThickness", style.markerOutlineThickness), 0.5f, 5.0f);
@@ -231,7 +236,7 @@ bool AppearanceManager::LoadOrCreateFromLegacy()
                 const MarkerCategory category = static_cast<MarkerCategory>(index);
                 if (const auto item = markers->find(MarkerCategoryName(category)); item != markers->end() && item->is_object())
                 {
-                    ReadMarkerStyle(*item, config.markers[static_cast<size_t>(index)]);
+                    ReadMarkerStyle(*item, config.markers[static_cast<size_t>(index)], category == MarkerCategory::Corpse);
                     hasCrosshairStyle |= category == MarkerCategory::Crosshair;
                 }
             }
@@ -359,7 +364,7 @@ const char* MarkerCategoryName(MarkerCategory category)
 
 const char* MarkerShapeName(MarkerShape shape)
 {
-    static constexpr const char* Names[] = {"Circle", "Square", "Triangle", "Diamond", "Cross", "X", "Tank"};
+    static constexpr const char* Names[] = {"Circle", "Square", "Triangle", "Diamond", "Cross", "X", "Tank", "Skull & crossbones"};
     const int index = static_cast<int>(shape);
     return index >= 0 && index < IM_ARRAYSIZE(Names) ? Names[index] : "Circle";
 }
@@ -400,6 +405,24 @@ void DrawRadarMarkerShape(ImDrawList* drawList, const ImVec2& centre, float rota
     const ImU32 fillColour = ImGui::ColorConvertFloat4ToU32(ImVec4(fill.r, fill.g, fill.b, fill.a));
     const ImU32 outlineColour = ImGui::ColorConvertFloat4ToU32(ImVec4(style.markerOutlineColour.r, style.markerOutlineColour.g, style.markerOutlineColour.b, style.markerOutlineColour.a * colour.a));
     const float thickness = style.markerOutlineThickness;
+
+    if (shape == MarkerShape::SkullCrossbones)
+    {
+        ImFont* font = ImGui::GetFont();
+        const float fontSize = radius * 2.0f;
+        const ImVec2 glyphSize = font->CalcTextSizeA(fontSize, FLT_MAX, 0.0f, ICON_FA_SKULL_CROSSBONES);
+        const ImVec2 glyphPosition(centre.x - glyphSize.x * 0.5f, centre.y - glyphSize.y * 0.5f);
+        if (style.markerOutline)
+        {
+            const float offset = (std::max)(1.0f, thickness * 0.75f);
+            drawList->AddText(font, fontSize, ImVec2(glyphPosition.x - offset, glyphPosition.y), outlineColour, ICON_FA_SKULL_CROSSBONES);
+            drawList->AddText(font, fontSize, ImVec2(glyphPosition.x + offset, glyphPosition.y), outlineColour, ICON_FA_SKULL_CROSSBONES);
+            drawList->AddText(font, fontSize, ImVec2(glyphPosition.x, glyphPosition.y - offset), outlineColour, ICON_FA_SKULL_CROSSBONES);
+            drawList->AddText(font, fontSize, ImVec2(glyphPosition.x, glyphPosition.y + offset), outlineColour, ICON_FA_SKULL_CROSSBONES);
+        }
+        drawList->AddText(font, fontSize, glyphPosition, fillColour, ICON_FA_SKULL_CROSSBONES);
+        return;
+    }
 
     if (shape == MarkerShape::Tank)
     {
@@ -545,6 +568,8 @@ void DrawRadarStyledText(ImDrawList* drawList, ImFont* font, const ImVec2& posit
         return;
 
     const MarkerStyle style = appearanceManager.GetStyle(category);
+    if (!style.radar.showText)
+        return;
     const float fontSize = style.radar.fontSize * sizeScale;
     ImVec2 drawPosition = position;
     if (centered)

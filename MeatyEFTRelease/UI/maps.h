@@ -12,7 +12,7 @@ public:
 
     glm::vec3 getMapPosition(glm::vec3 worldPosition, float configX, float configY, float configScale);
 
-    void RenderImage(ImTextureID imageTexture, glm::vec3 centerPoint, bool followLocal);
+    void RenderImage(ImTextureID imageTexture, glm::vec3 centerPoint);
 
 public:
     float zoomLevel;

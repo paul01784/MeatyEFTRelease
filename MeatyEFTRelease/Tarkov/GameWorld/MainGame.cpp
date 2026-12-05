@@ -17,6 +17,7 @@
 #include <atomic>
 #include "../Unity/UnityOffsets.h"
 #include "../Unity/GameObjectManager.h"
+#include "../Features/Hideout/Gym.h"
 #include "GameWorld.h"
 #include "RegisteredPlayers.h"
 #include "../Unity/cameraManager.h"
@@ -34,6 +35,8 @@
 #include "Player/WatchList.h"
 
 #include <condition_variable>
+#include <cmath>
+#include <limits>
 #include <mutex>
 #include <thread>
 #include <unordered_set>
@@ -59,6 +62,53 @@ namespace
             });
 
         return !stopToken.stop_requested();
+    }
+
+    std::uint64_t FindPlayerInFollowFov()
+    {
+        const CameraManagerSnapshot cameraSnapshot = cameraManagerTest.snapshot();
+        if (!cameraSnapshot || !cameraSnapshot->valid)
+            return 0;
+
+        glm::vec2 aimReference(espGlobals::gameRes.x * 0.5f, espGlobals::gameRes.y * 0.5f);
+        const AimReferencePoint fireportReference = readOnlyAim.resolveAimReference(*cameraSnapshot);
+        if (fireportReference.valid)
+            aimReference = fireportReference.pos;
+
+        const float fovRadius = std::isfinite(aimGlobals::aimFOV) ? std::clamp(aimGlobals::aimFOV, 1.0f, 200.0f) : 1.0f;
+        const float fovRadiusSquared = fovRadius * fovRadius;
+        float bestScreenDistanceSquared = std::numeric_limits<float>::max();
+        std::uint64_t bestInstance = 0;
+
+        const PlayerSnapshot players = registeredPlayers.getCacheSnapshot();
+        for (const Player& player : *players)
+        {
+            if (!Utils::valid_pointer(player.instance) || player.isLocal || player.isDead || player.hasExfiled || player.isBTR || player.isInBTR)
+                continue;
+
+            glm::vec3 targetPosition = player.location;
+            const std::size_t headIndex = static_cast<std::size_t>(boneListIndexes::Head);
+            if (headIndex < player.bonePositions.size())
+            {
+                const glm::vec3& headPosition = player.bonePositions[headIndex];
+                if (std::isfinite(headPosition.x) && std::isfinite(headPosition.y) && std::isfinite(headPosition.z) && headPosition != glm::vec3{})
+                    targetPosition = headPosition;
+            }
+
+            glm::vec2 screenPosition{};
+            if (!CameraManager::worldToScreen(*cameraSnapshot, targetPosition, screenPosition, espGlobals::gameRes.x, espGlobals::gameRes.y))
+                continue;
+
+            const glm::vec2 screenDelta = screenPosition - aimReference;
+            const float screenDistanceSquared = glm::dot(screenDelta, screenDelta);
+            if (!std::isfinite(screenDistanceSquared) || screenDistanceSquared > fovRadiusSquared || screenDistanceSquared >= bestScreenDistanceSquared)
+                continue;
+
+            bestScreenDistanceSquared = screenDistanceSquared;
+            bestInstance = player.instance;
+        }
+
+        return bestInstance;
     }
 }
 
@@ -437,7 +487,7 @@ bool MainGame::getGameWorldDetails(std::stop_token stopToken)
                     (lookupNow - lastGomFallbackAt) >=
                         kGomFallbackInterval;
                 const bool allowGomFallback =
-                    bssOnlyPeriodComplete && gomRetryDue;
+                    bssOnlyPeriodComplete && gomRetryDue && !GYM.IsWatcherArmed();
 
                 if (allowGomFallback)
                     lastGomFallbackAt = lookupNow;
@@ -493,7 +543,7 @@ bool MainGame::getGameWorldDetails(std::stop_token stopToken)
                 pendingAttempts = 0;
                 lastTimedRecoveryAt = recoveryNow;
             }
-            else if ((recoveryNow - lastTimedRecoveryAt) >= kTimedRecoveryInterval)
+            else if (!GYM.IsWatcherArmed() && (recoveryNow - lastTimedRecoveryAt) >= kTimedRecoveryInterval)
             {
                 lastTimedRecoveryAt = recoveryNow;
                 if (mem.RefreshProcessInformationNow())
@@ -502,11 +552,6 @@ bool MainGame::getGameWorldDetails(std::stop_token stopToken)
                     pending_local_gw = 0;
                     pending_gw_object = 0;
                     pendingAttempts = 0;
-                    LOGS.logInfo("[GameWorld] Timed DMA recovery completed after 25 seconds without a raid");
-                }
-                else
-                {
-                    LOGS.logWarn("[GameWorld] Timed DMA recovery failed; discovery will continue");
                 }
             }
         }
@@ -580,7 +625,7 @@ void MainGame::mainThread(std::stop_token stopToken)
         }
 
         appGlobals::runRadar = true;
-        mapGlobals::followLocal = true;
+        mapGlobals::setFollowLocal();
 
         LOGS.logInfo("[MAIN][THREADS] Starting radar");
         appGlobals::runThreads.store(true, std::memory_order_release);
@@ -866,6 +911,7 @@ void MainGame::mainThread(std::stop_token stopToken)
 void MainGame::keyManagerTask()
 {
     static bool previousFollowKeyState = false;
+    static bool previousFollowFovKeyState = false;
     static bool previousBattleModeKeyState = false;
     static bool previousRadarMinViewKeyState = false;
 
@@ -874,6 +920,7 @@ void MainGame::keyManagerTask()
         if (!mem.IsDmaOperational())
         {
             previousFollowKeyState = false;
+            previousFollowFovKeyState = false;
             previousBattleModeKeyState = false;
             previousRadarMinViewKeyState = false;
             return;
@@ -884,17 +931,20 @@ void MainGame::keyManagerTask()
         if (!keyboard)
         {
             previousFollowKeyState = false;
+            previousFollowFovKeyState = false;
             previousBattleModeKeyState = false;
             previousRadarMinViewKeyState = false;
             return;
         }
 
         const bool followKeyIsHeld = keyboard->IsKeyDown(static_cast<int>(keyGlobals::toggleFollow));
+        const bool followFovKeyIsHeld = keyboard->IsKeyDown(static_cast<int>(keyGlobals::followPlayerInFov));
         const bool battleModeKeyIsHeld = keyboard->IsKeyDown(static_cast<int>(keyGlobals::battleMode));
         const bool radarMinViewKeyIsHeld = keyboard->IsKeyDown(static_cast<int>(keyGlobals::toggleRadarMinView));
 
         //the follow key has just been pressed
         const bool followKeyPressed = followKeyIsHeld && !previousFollowKeyState;
+        const bool followFovKeyPressed = followFovKeyIsHeld && !previousFollowFovKeyState;
 
         //the battle-mode key has just been pressed
         const bool battleModeKeyPressed = battleModeKeyIsHeld && !previousBattleModeKeyState;
@@ -902,14 +952,36 @@ void MainGame::keyManagerTask()
 
         if (followKeyPressed)
         {
-            mapGlobals::followLocal = !mapGlobals::followLocal;
+            mapGlobals::toggleFollowLocal();
+            mapGlobals::clearFocusPoint();
 
             LOGS.logInfo(
                 std::string("[KEYS] Map follow ") +
-                (mapGlobals::followLocal
-                    ? "enabled"
-                    : "disabled")
+                (mapGlobals::isFollowingLocal() ? "local" : "free")
             );
+        }
+
+        if (followFovKeyPressed)
+        {
+            const std::uint64_t targetInstance = FindPlayerInFollowFov();
+            if (targetInstance != 0)
+            {
+                mapGlobals::clearFocusPoint();
+                if (mapGlobals::isFollowingPlayer(targetInstance))
+                {
+                    mapGlobals::setFree();
+                    LOGS.logInfo("[KEYS] Map follow player disabled");
+                }
+                else
+                {
+                    mapGlobals::setFollowPlayer(targetInstance);
+                    LOGS.logInfo("[KEYS] Map following player in FOV");
+                }
+            }
+            else
+            {
+                LOGS.logInfo("[KEYS] No player found in follow FOV");
+            }
         }
 
         if (battleModeKeyPressed)
@@ -930,6 +1002,7 @@ void MainGame::keyManagerTask()
         }
 
         previousFollowKeyState = followKeyIsHeld;
+        previousFollowFovKeyState = followFovKeyIsHeld;
         previousBattleModeKeyState = battleModeKeyIsHeld;
         previousRadarMinViewKeyState = radarMinViewKeyIsHeld;
     }
