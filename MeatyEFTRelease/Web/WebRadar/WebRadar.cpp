@@ -25,7 +25,7 @@
 namespace {
     constexpr wchar_t kWebRadarHost[] = L"webradar.meatyradar.co.uk";
     constexpr char kWebRadarBaseUrl[] = "https://webradar.meatyradar.co.uk";
-    constexpr auto kStatePublishInterval = std::chrono::milliseconds(200);
+    constexpr auto kStatePublishInterval = std::chrono::milliseconds(100);
     constexpr auto kReconnectDelay = std::chrono::seconds(2);
     constexpr auto kHeartbeatInterval = std::chrono::seconds(15);
     constexpr auto kInitialLootDelay = std::chrono::seconds(5);
