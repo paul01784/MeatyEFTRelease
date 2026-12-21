@@ -329,7 +329,7 @@ void drawWidgetTopLoot()
 
         int bestPrice() const
         {
-            return (avgMarketPrice > 0) ? avgMarketPrice : traderPrice;
+            return static_cast<int>(GetLootSelectedPrice(avgMarketPrice, traderPrice));
         }
     };
 

@@ -689,7 +689,9 @@ void to_json(nlohmann::json& j, const aimGlobals& a) {
         {"aimSmooth", a.aimSmooth},
         {"aimSpeedPixelsPerSecond", a.aimSpeedPixelsPerSecond},
         {"aimDeadzonePixels", a.aimDeadzonePixels},
-        {"showAimFovRing", a.showAimFovRing}
+        {"showAimFovRing", a.showAimFovRing},
+        {"highlightTargetedPlayer", a.highlightTargetedPlayer},
+        {"targetedPlayerColour", a.targetedPlayerColour}
     };
 }
 
@@ -714,6 +716,8 @@ void from_json(const nlohmann::json& j, aimGlobals& a) {
     a.aimSpeedPixelsPerSecond = j.value("aimSpeedPixelsPerSecond", a.aimSpeedPixelsPerSecond);
     a.aimDeadzonePixels = j.value("aimDeadzonePixels", a.aimDeadzonePixels);
     a.showAimFovRing = j.value("showAimFovRing", a.showAimFovRing);
+    a.highlightTargetedPlayer = j.value("highlightTargetedPlayer", a.highlightTargetedPlayer);
+    a.targetedPlayerColour = get_vec4_or_default(j, "targetedPlayerColour", a.targetedPlayerColour);
 
     if (j.contains("drawFireportLine"))
     {
@@ -728,6 +732,7 @@ void from_json(const nlohmann::json& j, aimGlobals& a) {
 void to_json(nlohmann::json& j, const keyGlobals& k) {
     j = nlohmann::json{
         {"aimKey", k.aimKey},
+        {"toggleAim", k.toggleAim},
         {"toggleFollow", k.toggleFollow},
         {"followPlayerInFov", k.followPlayerInFov},
         {"battleMode", k.battleMode},
@@ -737,6 +742,7 @@ void to_json(nlohmann::json& j, const keyGlobals& k) {
 
 void from_json(const nlohmann::json& j, keyGlobals& k) {
     k.aimKey = j.value("aimKey", k.aimKey);
+    k.toggleAim = j.value("toggleAim", k.toggleAim);
     k.toggleFollow = j.value("toggleFollow", k.toggleFollow);
     k.followPlayerInFov = j.value("followPlayerInFov", k.followPlayerInFov);
     k.battleMode = j.value("battleMode", k.battleMode);

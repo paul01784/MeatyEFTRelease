@@ -9,6 +9,7 @@
 
 enum class WindowsKey : uint32_t
 {
+    None = 0,
     Mouse0 = VK_LBUTTON,
     Mouse1 = VK_RBUTTON,
     Mouse2 = VK_MBUTTON,

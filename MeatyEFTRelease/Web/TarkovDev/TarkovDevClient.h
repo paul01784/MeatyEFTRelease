@@ -11,6 +11,7 @@
 
 #include <curl/curl.h>
 #include <glm/glm.hpp>
+#include <nlohmann/json.hpp>
 
 extern const std::vector<long long> LevelXpThresholds;
 
@@ -70,13 +71,51 @@ struct TarkovDevTasks {
     std::vector<TarkovObjective> objectives;
 };
 
+enum class TraderId {
+    Unknown,
+    Prapor,
+    Therapist,
+    Fence,
+    Skier,
+    Peacekeeper,
+    Mechanic,
+    Ragman,
+    Jaeger,
+    Lightkeeper,
+    Taran,
+    BtrDriver,
+    RadioStation,
+    Ref,
+    MrKerman,
+    Voevoda,
+    Survivor
+};
+
+struct TraderOffer {
+    TraderId traderId = TraderId::Unknown;
+    std::string traderIdString;
+    std::string traderName;
+    nlohmann::json data = nlohmann::json::object();
+};
+
 struct gameItemList {
     std::string bsgid;
+    std::string normalizedName;
     std::vector<std::string> bsgCategory;
     std::string name;
     std::string shortName;
+    long basePrice = 0;
+    long lastLowPrice = 0;
+    long avg24hPrice = 0;
+    int minLevelForFlea = 0;
     long traderPrice = 0;
     long marketPrice = 0;
+    nlohmann::json categoriesData = nlohmann::json::array();
+    nlohmann::json buyFromTrader = nlohmann::json::array();
+    nlohmann::json sellToTrader = nlohmann::json::array();
+    nlohmann::json properties = nullptr;
+    std::vector<TraderOffer> buyTraderOffers;
+    std::vector<TraderOffer> sellTraderOffers;
 };
 
 struct gameCatList {

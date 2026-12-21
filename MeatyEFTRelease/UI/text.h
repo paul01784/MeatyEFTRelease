@@ -4,8 +4,11 @@
 #include "../Tarkov/GameWorld/Explosives/ExplosiveManager.h"
 #include "../Core/Utilities.h"
 #include "../Tarkov/GameWorld/Loot/Loot.h"
+#include "../Web/TarkovDev/TarkovDevClient.h"
 #include "../Tarkov/GameWorld/Player/PlayerAppearance.h"
 #include "Appearance.h"
+#include "globals.h"
+#include "../Tarkov/GameWorld/QuestManager.h"
 
 #define PI 3.141592653589793
 
@@ -209,6 +212,9 @@ glm::vec2 GetRadarFacingPoint(const glm::vec2& point, const glm::vec2& rotation,
 
 glm::vec4 GetRadarPlayerMarkerColour(const Player& player)
 {
+    if (GetActiveAimTargetInstance() == player.instance)
+        return aimGlobals::targetedPlayerColour;
+
 	return PlayerAppearance::resolveColour(player);
 }
 
@@ -347,9 +353,27 @@ std::string FormatShortValue(int value)
 	return std::string(buffer);
 }
 
+float GetRadarReferenceHeight()
+{
+	float referenceHeight = registeredPlayers.getLocalStateSnapshot()->location.y;
+	if (mapGlobals::followMode.load(std::memory_order_relaxed) == MapFollowMode::Player)
+	{
+		const uint64_t followedInstance = mapGlobals::followPlayerInstance.load(std::memory_order_relaxed);
+		const PlayerSnapshot players = registeredPlayers.getCacheSnapshot();
+		const auto followedPlayer = std::find_if(players->begin(), players->end(), [followedInstance](const Player& player)
+		{
+			return player.instance == followedInstance && !player.isDead && !player.hasExfiled;
+		});
+		if (followedPlayer != players->end())
+			referenceHeight = followedPlayer->location.y;
+	}
+	return referenceHeight;
+}
+
 std::string GetRadarHeightIndicator(float worldHeight)
 {
-	const float heightDifference = worldHeight - registeredPlayers.getLocalStateSnapshot()->location.y;
+	const float referenceHeight = GetRadarReferenceHeight();
+	const float heightDifference = worldHeight - referenceHeight;
 
 	if (heightDifference > 8.0f)
 		return ICON_FK_ANGLE_DOUBLE_UP;
@@ -641,7 +665,8 @@ void DrawRadarPlayerLoadoutPanel(const PlayerCollection& players)
 	bool panelHovered = false;
 	if (ImGui::Begin("##radar_player_loadout_panel", nullptr, panelFlags))
 	{
-		ImGui::TextColored(accentColour, ICON_FA_USER "  LOADOUT");
+		ImGui::SetWindowFontScale(0.88f);
+		ImGui::TextColored(accentColour, ICON_FA_USER "  PLAYER");
 
 		const int distance = selectedPlayer->distance > 0
 			? selectedPlayer->distance
@@ -654,44 +679,23 @@ void DrawRadarPlayerLoadoutPanel(const PlayerCollection& players)
 		ImGui::TextColored(labelColour, "%s", distanceText.c_str());
 
 		ImGui::Separator();
-		if (ImGui::BeginTable(
-			"##player_summary",
-			2,
-			ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_NoSavedSettings))
-		{
-			ImGui::TableSetupColumn("Player", ImGuiTableColumnFlags_WidthStretch);
-			ImGui::TableSetupColumn("Value", ImGuiTableColumnFlags_WidthFixed, 58.0f);
-			ImGui::TableNextRow();
-			ImGui::TableSetColumnIndex(0);
-
-			const std::string playerName = GetRadarPlayerDisplayName(*selectedPlayer);
-			ImGui::TextColored(primaryColour, "%s", playerName.c_str());
-			std::string playerMeta = GetRadarPlayerTypeLabel(*selectedPlayer);
-			if (selectedPlayer->DT_lvl > 0)
-				playerMeta += "  |  LEVEL " + std::to_string(selectedPlayer->DT_lvl);
-			if (selectedPlayer->isFriend)
-				playerMeta += "  |  FRIEND";
-			else if (const PlayerLocalStateSnapshot localState = registeredPlayers.getLocalStateSnapshot();
-				!localState->groupId.empty() && selectedPlayer->groupId == localState->groupId)
-				playerMeta += "  |  GROUP";
-			ImGui::TextColored(labelColour, "%s", playerMeta.c_str());
-
-			ImGui::TableSetColumnIndex(1);
-			const char* valueLabel = "VALUE";
-			ImGui::SetCursorPosX(
-				ImGui::GetCursorPosX() +
-				std::max(0.0f, ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize(valueLabel).x));
-			ImGui::TextColored(labelColour, "%s", valueLabel);
-			const std::string totalValue = selectedPlayer->playerValue > 0
-				? FormatShortValue(selectedPlayer->playerValue)
-				: "-";
-			ImGui::SetCursorPosX(
-				ImGui::GetCursorPosX() +
-				std::max(0.0f, ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize(totalValue.c_str()).x));
-			ImGui::TextColored(valueColour, "%s", totalValue.c_str());
-
-			ImGui::EndTable();
-		}
+		const std::string playerName = GetRadarPlayerDisplayName(*selectedPlayer);
+		ImGui::TextColored(primaryColour, "%s", playerName.c_str());
+		std::string playerMeta = GetRadarPlayerTypeLabel(*selectedPlayer);
+		if (selectedPlayer->DT_lvl > 0)
+			playerMeta += "  |  LVL " + std::to_string(selectedPlayer->DT_lvl);
+		if (selectedPlayer->isFriend)
+			playerMeta += "  |  FRIEND";
+		else if (const PlayerLocalStateSnapshot localState = registeredPlayers.getLocalStateSnapshot();
+			!localState->groupId.empty() && selectedPlayer->groupId == localState->groupId)
+			playerMeta += "  |  GROUP";
+		ImGui::TextColored(labelColour, "%s", playerMeta.c_str());
+		ImGui::TextColored(labelColour, "VALUE");
+		ImGui::SameLine(0.0f, 6.0f);
+		const std::string totalValue = selectedPlayer->playerValue > 0
+			? FormatShortValue(selectedPlayer->playerValue)
+			: "-";
+		ImGui::TextColored(valueColour, "%s", totalValue.c_str());
 
 		const std::string heldItem = GetRadarHeldItemLabel(*selectedPlayer);
 		if (!heldItem.empty())
@@ -718,7 +722,7 @@ void DrawRadarPlayerLoadoutPanel(const PlayerCollection& players)
 		}
 		else
 		{
-			const float rowHeight = ImGui::GetTextLineHeight() + 4.0f;
+			const float rowHeight = ImGui::GetTextLineHeight() + 2.0f;
 			const float requestedHeight = static_cast<float>(visibleSlots.size()) * rowHeight;
 			const float listHeight = std::min(190.0f, requestedHeight);
 
@@ -732,10 +736,9 @@ void DrawRadarPlayerLoadoutPanel(const PlayerCollection& players)
 				"##player_equipment_table",
 				3,
 				ImGuiTableFlags_SizingStretchProp |
-				ImGuiTableFlags_RowBg |
 				ImGuiTableFlags_NoSavedSettings))
 			{
-				ImGui::TableSetupColumn("Slot", ImGuiTableColumnFlags_WidthFixed, 62.0f);
+				ImGui::TableSetupColumn("Slot", ImGuiTableColumnFlags_WidthFixed, 54.0f);
 				ImGui::TableSetupColumn("Item", ImGuiTableColumnFlags_WidthStretch);
 				ImGui::TableSetupColumn("Value", ImGuiTableColumnFlags_WidthFixed, 44.0f);
 
@@ -806,7 +809,7 @@ void DrawRadarPlayerMarkers(float x, float y, float zoomLevel, const Player& pla
 	std::string hString;
 	std::string hStringVal;
 
-	const float localHeight = registeredPlayers.getLocalStateSnapshot()->location.y;
+	const float localHeight = GetRadarReferenceHeight();
 	if (height > (localHeight + 2.f)) // 2.f per level?!
 	{
 		if (height > (localHeight + 4.f))
@@ -1003,6 +1006,7 @@ void DrawRadarCorpseTooltip(const LootEntity& lootList)
 	ImGui::SetNextWindowSizeConstraints(ImVec2(235.0f, 0.0f), ImVec2(310.0f, 360.0f));
 	if (ImGui::BeginTooltip())
 	{
+		ImGui::SetWindowFontScale(0.88f);
 		ImGui::TextColored(accentColour, ICON_FA_CUBE "  CORPSE LOOT");
 
 		const std::string itemCountText =
@@ -1215,13 +1219,13 @@ void DrawRadarCorpseHoverPanel(
 	ImGui::PushStyleColor(ImGuiCol_Header, ImVec4(0.88f, 0.30f, 0.32f, 0.13f));
 	ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImVec4(0.88f, 0.30f, 0.32f, 0.18f));
 	ImGui::PushStyleColor(ImGuiCol_HeaderActive, ImVec4(0.88f, 0.30f, 0.32f, 0.22f));
-	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(6.0f, 4.0f));
+	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(5.0f, 3.0f));
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 6.0f);
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.0f);
-	ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(4.0f, 2.0f));
+	ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(3.0f, 1.0f));
 
 	ImGui::SetNextWindowPos(state.position, ImGuiCond_Always);
-	ImGui::SetNextWindowSizeConstraints(ImVec2(235.0f, 0.0f), ImVec2(285.0f, 360.0f));
+	ImGui::SetNextWindowSizeConstraints(ImVec2(210.0f, 0.0f), ImVec2(255.0f, 300.0f));
 	const ImGuiWindowFlags panelFlags =
 		ImGuiWindowFlags_NoTitleBar |
 		ImGuiWindowFlags_NoMove |
@@ -1233,6 +1237,7 @@ void DrawRadarCorpseHoverPanel(
 
 	if (ImGui::Begin("##radar_corpse_hover_panel", nullptr, panelFlags))
 	{
+		ImGui::SetWindowFontScale(0.85f);
 		ImGui::TextColored(accentColour, ICON_FA_CUBE "  CORPSE LOOT");
 
 		const std::string corpseCountText = state.corpses.size() == 1
@@ -1268,7 +1273,7 @@ void DrawRadarCorpseHoverPanel(
 			const bool expanded = state.expandedCorpseId == corpseId;
 
 			ImGui::PushID(reinterpret_cast<const void*>(static_cast<uintptr_t>(corpseId)));
-			const float rowHeight = ImGui::GetTextLineHeight() + 7.0f;
+			const float rowHeight = ImGui::GetTextLineHeight() + 4.0f;
 			const bool clicked = ImGui::Selectable(
 				"##corpse_toggle",
 				expanded,
@@ -1351,7 +1356,7 @@ void DrawRadarCorpseHoverPanel(
 
 					for (const CorpseEquipment* slot : lootableEquipment)
 					{
-					ImGui::TableNextRow(ImGuiTableRowFlags_None, ImGui::GetTextLineHeight() + 3.0f);
+						ImGui::TableNextRow(ImGuiTableRowFlags_None, ImGui::GetTextLineHeight() + 1.0f);
 					ImGui::TableSetColumnIndex(0);
 					ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 1.0f);
 						if (slot->wanted)
@@ -1998,7 +2003,7 @@ void DrawQuest(float x, float y, float zoom, QuestLocation qloc)
 	//local height
 	float height = qloc.pos.y;
 
-	const float localHeight = registeredPlayers.getLocalStateSnapshot()->location.y;
+	const float localHeight = GetRadarReferenceHeight();
 	if (height > (localHeight + 2.f)) // 2.f per level?!
 	{
 
@@ -2041,6 +2046,70 @@ void DrawQuest(float x, float y, float zoom, QuestLocation qloc)
 	// name
 	DrawRadarStyledText(draw_list, ImGui::GetFont(), ImVec2(x + 10, y - 7), MarkerCategory::Quest,
 		glm::vec4(color.x, color.y, color.z, color.w), name.c_str(), (fontSize + 6.0f) / 15.0f);
+
+	const bool isPlantObjective = qloc.objectiveType == "plantQuestItem" || qloc.objectiveType == "plantItem";
+	if (!isPlantObjective)
+		return;
+
+	const float labelFontSize = ScaleRadarTextSize(fontSize + 6.0f);
+	const ImVec2 labelSize = MeasureRadarText(ImGui::GetFont(), labelFontSize, name.c_str());
+	const float markerHalfSize = appearanceManager.GetStyle(MarkerCategory::Quest).radar.size * GetRadarMarkerScale();
+	const float hitWidth = (std::max)(markerHalfSize * 2.0f, labelSize.x) + 8.0f;
+	const ImRect hitBounds(
+		ImVec2(x - hitWidth * 0.5f, y - markerHalfSize - 8.0f),
+		ImVec2(x + hitWidth * 0.5f, y + markerHalfSize + labelSize.y + 8.0f));
+	static int lastPlantQuestTooltipFrame = -1;
+	if (!ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem) ||
+		!hitBounds.Contains(ImGui::GetIO().MousePos) ||
+		lastPlantQuestTooltipFrame == ImGui::GetFrameCount())
+	{
+		return;
+	}
+
+	lastPlantQuestTooltipFrame = ImGui::GetFrameCount();
+	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(7.0f, 5.0f));
+	ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(4.0f, 2.0f));
+	ImGui::PushStyleColor(ImGuiCol_PopupBg, ImVec4(0.045f, 0.052f, 0.060f, 0.97f));
+	ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.24f, 0.27f, 0.30f, 1.00f));
+	if (ImGui::BeginTooltip())
+	{
+		ImGui::SetWindowFontScale(0.88f);
+		ImGui::TextColored(ImVec4(0.88f, 0.30f, 0.32f, 1.0f), "PLANT QUEST ITEM");
+		ImGui::Separator();
+		ImGui::TextColored(ImVec4(0.45f, 0.72f, 0.95f, 1.0f), "%s", qloc.questName.c_str());
+
+		bool foundObjective = false;
+		const QuestPublishedSnapshot questSnapshot = GetQuestPublishedSnapshot();
+		for (const QuestData& quest : questSnapshot->activeQuests)
+		{
+			if (quest.questId != qloc.questId)
+				continue;
+
+			for (const ActiveObjective& objective : quest.objectives)
+			{
+				if (objective.objectiveId != qloc.objectiveId)
+					continue;
+
+				foundObjective = true;
+				if (!objective.description.empty())
+					ImGui::TextWrapped("%s", objective.description.c_str());
+				if (!objective.maps.empty())
+				{
+					ImGui::Spacing();
+					ImGui::TextDisabled("Map: %s", objective.maps.front().c_str());
+				}
+				break;
+			}
+			break;
+		}
+
+		if (!foundObjective)
+			ImGui::TextDisabled("Objective details unavailable");
+
+		ImGui::EndTooltip();
+	}
+	ImGui::PopStyleColor(2);
+	ImGui::PopStyleVar(2);
 
 }
 
@@ -2141,6 +2210,123 @@ void DrawLootItemMarker(float x, float y, glm::vec4 color, float zoomLevel, cons
     //item name and optional price
     const std::string displayName = GetLootDisplayName(loot);
 	DrawRadarStyledText(drawList, font, ImVec2(x, y + markerHalfSize + labelGap), category, color, displayName.c_str(), labelFontSize / 14.0f, true);
+
+    const ImVec2 labelSize = MeasureRadarText(font, labelFontSize, displayName.c_str());
+    const float hitWidth = (std::max)(markerHalfSize * 2.0f, labelSize.x) + 8.0f;
+    const ImRect hitBounds(
+        ImVec2(x - hitWidth * 0.5f, y - markerHalfSize - labelGap),
+        ImVec2(x + hitWidth * 0.5f, y + markerHalfSize + labelGap + labelSize.y));
+    static int lastLootTooltipFrame = -1;
+    if (ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem) &&
+        hitBounds.Contains(ImGui::GetIO().MousePos) &&
+        lastLootTooltipFrame != ImGui::GetFrameCount())
+    {
+        lastLootTooltipFrame = ImGui::GetFrameCount();
+        ImGui::BeginTooltip();
+        ImGui::SetWindowFontScale(0.88f);
+        ImGui::TextUnformatted(loot.longName.empty() ? loot.shortName.c_str() : loot.longName.c_str());
+        ImGui::Separator();
+
+        if (loot.isQuestItem())
+        {
+            ImGui::TextUnformatted("QUEST OBJECTIVES");
+            bool hasMatchingObjective = false;
+            std::vector<std::string> shownObjectives;
+            const QuestPublishedSnapshot questSnapshot = GetQuestPublishedSnapshot();
+            for (const QuestData& quest : questSnapshot->activeQuests)
+            {
+                for (const ActiveObjective& objective : quest.objectives)
+                {
+                    if (objective.questItemId != loot.bsgId && objective.itemId != loot.bsgId)
+                        continue;
+
+                    const std::string objectiveKey = quest.questName + "\n" + objective.description;
+                    if (std::find(shownObjectives.begin(), shownObjectives.end(), objectiveKey) != shownObjectives.end())
+                        continue;
+                    shownObjectives.push_back(objectiveKey);
+                    hasMatchingObjective = true;
+                    ImGui::TextColored(ImVec4(0.45f, 0.72f, 0.95f, 1.0f), "%s", quest.questName.c_str());
+                    if (!objective.description.empty())
+                        ImGui::TextWrapped("%s", objective.description.c_str());
+                    else
+                        ImGui::TextDisabled("%s", objective.type.c_str());
+                    ImGui::Spacing();
+                }
+            }
+
+            if (!hasMatchingObjective)
+                ImGui::TextDisabled("No active quest objective for this item");
+
+            ImGui::EndTooltip();
+            return;
+        }
+
+        ImGui::TextUnformatted("TRADER PRICES");
+
+        const auto marketItemIt = std::find_if(marketList.begin(), marketList.end(), [&loot](const gameItemList& item)
+        {
+            return item.bsgid == loot.bsgId;
+        });
+
+        if (marketItemIt != marketList.end())
+        {
+            const auto drawTraderOffers = [](const char* heading, const std::vector<TraderOffer>& offers)
+            {
+                ImGui::TextUnformatted(heading);
+                if (offers.empty())
+                {
+                    ImGui::TextDisabled("No offers");
+                    return;
+                }
+
+                long bestPrice = 0;
+                for (const TraderOffer& offer : offers)
+                {
+                    const auto priceIt = offer.data.find("priceRUB");
+                    const long price = priceIt != offer.data.end() && priceIt->is_number()
+                        ? priceIt->get<long>()
+                        : 0;
+                    bestPrice = (std::max)(bestPrice, price);
+                }
+
+                for (const TraderOffer& offer : offers)
+                {
+                    const auto priceIt = offer.data.find("priceRUB");
+                    const long price = priceIt != offer.data.end() && priceIt->is_number()
+                        ? priceIt->get<long>()
+                        : 0;
+                    if (offers.size() > 1 && price == bestPrice)
+                        ImGui::TextColored(ImVec4(0.25f, 0.95f, 0.35f, 1.0f), "%s: %s RUB", offer.traderName.c_str(), FormatLootPrice(price).c_str());
+                    else
+                        ImGui::BulletText("%s: %s RUB", offer.traderName.c_str(), FormatLootPrice(price).c_str());
+                }
+            };
+
+            if (!marketItemIt->buyTraderOffers.empty())
+                drawTraderOffers("Buy trader", marketItemIt->buyTraderOffers);
+            if (!marketItemIt->buyTraderOffers.empty() && !marketItemIt->sellTraderOffers.empty())
+                ImGui::Spacing();
+            if (!marketItemIt->sellTraderOffers.empty())
+                drawTraderOffers("Sell trader", marketItemIt->sellTraderOffers);
+        }
+        else
+        {
+            ImGui::TextDisabled("No trader offers");
+        }
+
+        ImGui::Spacing();
+        ImGui::TextUnformatted("FLEA MARKET");
+        if (marketItemIt != marketList.end() && (marketItemIt->lastLowPrice > 0 || marketItemIt->avg24hPrice > 0))
+        {
+            ImGui::Text("Lowest: %s RUB", FormatLootPrice(marketItemIt->lastLowPrice).c_str());
+            ImGui::Text("24hr Avg: %s RUB", FormatLootPrice(marketItemIt->avg24hPrice).c_str());
+        }
+        else
+        {
+            ImGui::TextDisabled("No market prices");
+        }
+        ImGui::EndTooltip();
+    }
 }
 
 void DrawLootFocusRipple(float x, float y, float phase, const glm::vec4& colour)

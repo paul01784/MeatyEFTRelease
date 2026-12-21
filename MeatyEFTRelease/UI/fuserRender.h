@@ -28,6 +28,7 @@
 #include "aimLineTargeting.h"
 #include "../Core/InputDevice.h"
 #include "globals.h"
+#include "debug.h"
 #include "../Tarkov/GameWorld/Exits/Exfil.h"
 
 namespace fuserRender
@@ -748,6 +749,34 @@ namespace fuserRender
         g_DxWindow.DrawFilledRect(boxX, boxY, boxWidth, boxHeight, glm::vec4(0.19f, 0.13f, 0.01f, 0.93f));
         g_DxWindow.DrawRect(boxX, boxY, boxWidth, boxHeight, glm::vec4(1.0f, 0.72f, 0.18f, 1.0f), 2.0f);
         g_DxWindow.DrawString(text, screenCenterX, boxY + 7.0f, fontSize, glm::vec4(1.0f, 0.86f, 0.50f, 1.0f), true, true);
+    }
+
+    static inline void RenderRadarNotice()
+    {
+        constexpr double noticeHoldSeconds = 5.0;
+        constexpr double noticeFadeSeconds = 0.75;
+        const std::optional<RadarNotice> notice = LOGS.getRadarNotice(noticeHoldSeconds + noticeFadeSeconds);
+        if (!notice || notice->ageSeconds < 0.0 || notice->ageSeconds >= noticeHoldSeconds + noticeFadeSeconds)
+            return;
+
+        float opacity = 1.0f;
+        if (notice->ageSeconds > noticeHoldSeconds)
+            opacity = 1.0f - static_cast<float>((notice->ageSeconds - noticeHoldSeconds) / noticeFadeSeconds);
+
+        glm::vec4 colour(1.0f, 1.0f, 1.0f, opacity);
+        if (notice->colour == NoticeColour::GREEN)
+            colour = glm::vec4(0.29f, 0.87f, 0.50f, opacity);
+        else if (notice->colour == NoticeColour::RED)
+            colour = glm::vec4(1.0f, 0.24f, 0.27f, opacity);
+
+        g_DxWindow.DrawString(
+            notice->text,
+            static_cast<float>(ScreenWidth()) * 0.5f,
+            static_cast<float>(ScreenHeight()) - 36.0f,
+            18.0f,
+            colour,
+            true,
+            true);
     }
 
     static inline void RenderCrosshair()
@@ -1629,7 +1658,10 @@ namespace fuserRender
                 const bool markerVisible = ProjectPlayerMarkerAnchor(player, screenPos, rootVisible);
 
                 const float distanceOpacity = espGlobals::getFuserDistanceOpacity(frameDistance);
-                const glm::vec4 playerColour = WithOpacityMultiplier(PlayerAppearance::resolveColour(player), distanceOpacity);
+                const glm::vec4 playerBaseColour = GetActiveAimTargetInstance() == player.instance
+                    ? aimGlobals::targetedPlayerColour
+                    : PlayerAppearance::resolveColour(player);
+                const glm::vec4 playerColour = WithOpacityMultiplier(playerBaseColour, distanceOpacity);
 
                 if (playerColour.a <= 0.001f)
                     continue;
@@ -1704,7 +1736,7 @@ namespace fuserRender
                                     screenPos.x,
                                     detailY,
                                     13.0f,
-                                    playerColour,
+                                    slot.hasWantedColour ? slot.wantedColour : playerColour,
                                     true,
                                     true
                                 );
@@ -1994,6 +2026,11 @@ namespace fuserRender
         SafeRenderStage("RenderRosterMismatchWarning", []()
             {
                 RenderRosterMismatchWarning();
+            });
+
+        SafeRenderStage("RenderRadarNotice", []()
+            {
+                RenderRadarNotice();
             });
     }
 

@@ -11,6 +11,15 @@
 
 ReadOnlyAim readOnlyAim;
 
+std::uint64_t GetActiveAimTargetInstance()
+{
+    if (!aimGlobals::aimEnabled || !aimGlobals::highlightTargetedPlayer)
+        return 0;
+
+    const std::optional<TargetResult> target = readOnlyAim.getActiveTarget();
+    return target.has_value() ? target->player.instance : 0;
+}
+
 namespace
 {
     enum AimBoneZone : std::size_t { HeadZone, CenterZone, LowerZone };

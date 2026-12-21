@@ -596,167 +596,74 @@ void RenderInputDeviceWindow(bool* pOpen, float backgroundAlpha, const std::func
         // Settings
         if (activePage == InputDevicePage::Aim)
         {
+            ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(4.0f, 3.0f));
+            ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(7.0f, 5.0f));
             bool configChanged = false;
-            const bool configureFerrum = selectedDevice == InputDeviceType::Ferrum;
-            const char* deviceName = configureFerrum ? "Ferrum" : "MAKCU";
 
             ImGui::SeparatorText("Aim Settings");
 
-            configChanged |= ImGui::Checkbox(
-                "Enable aim",
-                &aimGlobals::aimEnabled
-            );
+            configChanged |= ImGui::Checkbox("Enable aim", &aimGlobals::aimEnabled);
+            ImGui::SameLine(120.0f);
+            configChanged |= ImGui::Checkbox("Prediction", &aimGlobals::predictionEnabled);
+            ShowSettingsTooltip("Lead targets using measured world-position movement and compensate for bullet drop using the chambered round and weapon/attachment velocity modifiers.");
 
             ImGui::BeginDisabled(!aimGlobals::aimEnabled);
-            ImGui::PushItemWidth(ImGui::GetContentRegionAvail().x * 0.5f);
-
-            configChanged |= ImGui::Checkbox(
-                "Prediction",
-                &aimGlobals::predictionEnabled
-            );
-            ShowSettingsTooltip(
-                "Lead targets using measured world-position movement and compensate for bullet drop using the chambered round and weapon/attachment velocity modifiers."
-            );
-
-            if (aimGlobals::predictionEnabled)
+            const float settingsStartX = ImGui::GetCursorPosX() + 2.0f;
+            const float settingsGap = 10.0f;
+            const float settingsWidth = (ImGui::GetContentRegionAvail().x - 4.0f - (settingsGap * 2.0f)) / 3.0f;
+            const float settingsRowOneY = ImGui::GetCursorPosY();
+            const float settingsRowTwoY = settingsRowOneY + 48.0f;
+            const auto drawFloatSetting = [&](const char* label, const char* id, float* value, float step, float minimum, float maximum, const char* format, float x, float y)
             {
-                const PlayerSnapshot predictionSnapshot =
-                    registeredPlayers.getCacheSnapshot();
-                const auto localPlayer = std::find_if(
-                    predictionSnapshot->begin(),
-                    predictionSnapshot->end(),
-                    [](const Player& player)
-                    {
-                        return player.isLocal;
-                    });
-
-                if (localPlayer != predictionSnapshot->end() &&
-                    localPlayer->observedHandsInfo.ballistics.IsValid())
-                {
-                    const BallisticsInfo& ballistics =
-                        localPlayer->observedHandsInfo.ballistics;
-
-                    ImGui::TextDisabled(
-                        "Ballistics: %.0f m/s | %.2f g | BC %.3f | %.2f mm",
-                        ballistics.bulletSpeed,
-                        ballistics.bulletMassGrams,
-                        ballistics.ballisticCoefficient,
-                        ballistics.bulletDiameterMillimeters
-                    );
-                }
-                else
-                {
-                    ImGui::TextColored(
-                        ImVec4(1.0f, 0.55f, 0.31f, 1.0f),
-                        "Prediction waiting for valid local weapon/ammo data"
-                    );
-                }
-
-                const std::optional<TargetResult> activeTarget =
-                    readOnlyAim.getActiveTarget();
-
-                if (activeTarget.has_value() &&
-                    activeTarget->player.worldVelocityValid &&
-                    activeTarget->player.lastWorldVelocityUpdate !=
-                        std::chrono::steady_clock::time_point{} &&
-                    std::chrono::steady_clock::now() -
-                        activeTarget->player.lastWorldVelocityUpdate <=
-                        std::chrono::milliseconds(250))
-                {
-                    ImGui::TextDisabled(
-                        "Prediction velocity: %.2f m/s (world movement)",
-                        glm::length(activeTarget->player.worldVelocity)
-                    );
-                    if (activeTarget->player.velocityValid)
-                        ImGui::TextDisabled("Read velocity: %.2f m/s", glm::length(activeTarget->player.velocity));
-                }
-            }
-
-            configChanged |= ImGui::DragFloat(
-                "Aim FOV",
-                &aimGlobals::aimFOV,
-                1.0f,
-                1.0f,
-                200.0f,
-                "%.0f px"
-            );
-            ShowSettingsTooltip(
-                "Maximum screen-pixel radius used to find a target from the projected fireport endpoint."
-            );
-
-            ImGui::SeparatorText("Fireport Reference");
-            const FireportPose fireport = g_fireport.snapshot();
-            const AimReferencePoint fireportReference = readOnlyAim.resolveAimReference();
-
-            if (fireportReference.valid && fireport.pathUsed)
+                ImGui::SetCursorPos(ImVec2(x, y));
+                ImGui::TextDisabled("%s", label);
+                ImGui::SetCursorPos(ImVec2(x, y + ImGui::GetTextLineHeight() + 3.0f));
+                ImGui::SetNextItemWidth(settingsWidth);
+                return ImGui::DragFloat(id, value, step, minimum, maximum, format);
+            };
+            const auto drawIntSetting = [&](const char* label, const char* id, int* value, float step, int minimum, int maximum, const char* format, float x, float y)
             {
-                ImGui::TextColored(
-                    ImVec4(0.35f, 0.90f, 0.45f, 1.0f),
-                    "Fireport tracker: READY | Path: %s",
-                    fireport.pathUsed);
-            }
-            else
-            {
-                ImGui::TextColored(
-                    ImVec4(1.0f, 0.55f, 0.31f, 1.0f),
-                    "Fireport tracker: RUNNING | Waiting for a valid barrel ray");
-            }
+                ImGui::SetCursorPos(ImVec2(x, y));
+                ImGui::TextDisabled("%s", label);
+                ImGui::SetCursorPos(ImVec2(x, y + ImGui::GetTextLineHeight() + 3.0f));
+                ImGui::SetNextItemWidth(settingsWidth);
+                return ImGui::DragInt(id, value, step, minimum, maximum, format);
+            };
 
-            ImGui::TextDisabled("%s uses the projected fireport endpoint. Target movement pauses while it is unavailable.", deviceName);
+            configChanged |= drawFloatSetting("Aim FOV", "##AimFov", &aimGlobals::aimFOV, 1.0f, 1.0f, 200.0f, "%.0f px", settingsStartX, settingsRowOneY);
+            ShowSettingsTooltip("Maximum screen-pixel radius used to find a target from the projected fireport endpoint.");
+            configChanged |= drawIntSetting("Aim distance", "##AimDistance", &aimGlobals::aimDistance, 1.0f, 1, 2000, "%d m", settingsStartX + settingsWidth + settingsGap, settingsRowOneY);
+            ShowSettingsTooltip("Maximum world distance at which targets may be selected.");
+            configChanged |= drawFloatSetting("Aim smoothing", "##AimSmoothing", &aimGlobals::aimSmooth, 0.1f, 1.0f, 100.0f, "%.1f", settingsStartX + ((settingsWidth + settingsGap) * 2.0f), settingsRowOneY);
+            ShowSettingsTooltip("Response divisor. Lower values react more sharply; the separate speed limit prevents large jumps.");
+            configChanged |= drawFloatSetting("Aim speed", "##AimSpeed", &aimGlobals::aimSpeedPixelsPerSecond, 25.0f, 50.0f, 5000.0f, "%.0f px/s", settingsStartX, settingsRowTwoY);
+            ShowSettingsTooltip("Maximum aim movement in screen pixels per second. Lower this to slow the approach without changing calibration.");
+            configChanged |= drawFloatSetting("Aim deadzone", "##AimDeadzone", &aimGlobals::aimDeadzonePixels, 0.25f, 0.1f, 25.0f, "%.1f px", settingsStartX + settingsWidth + settingsGap, settingsRowTwoY);
+            ShowSettingsTooltip("Aim stops correcting when the desired point is inside this radius, allowing a small amount of float.");
+            ImGui::SetCursorPosY(settingsRowTwoY + ImGui::GetFrameHeight() + 8.0f);
 
-            configChanged |= ImGui::Checkbox(
-                "Show aim FOV ring",
-                &aimGlobals::showAimFovRing
-            );
-            ShowSettingsTooltip("Draw the configured FOV circle around the projected fireport endpoint while aim is enabled and an input device is connected.");
+            ImGui::EndDisabled();
 
-            configChanged |= ImGui::DragInt(
-                "Aim distance",
-                &aimGlobals::aimDistance,
-                1.0f,
-                1,
-                2000,
-                "%d m"
-            );
-            ShowSettingsTooltip(
-                "Maximum world distance at which targets may be selected."
-            );
+            ImGui::Spacing();
+            ImGui::SeparatorText("Rendering");
+            constexpr float renderColourX = 280.0f;
+            configChanged |= ImGui::Checkbox("Show aim FOV ring", &aimGlobals::showAimFovRing);
+            ImGui::SameLine();
+            ImGui::SetCursorPosX(renderColourX);
+            ImGui::SetNextItemWidth(90.0f);
+            configChanged |= ImGui::ColorEdit4(
+                "##FovRingColour",
+                (float*)&coloursGlobals::fovCircle,
+                ImGuiColorEditFlags_NoInputs | ImGuiColorEditFlags_AlphaBar | ImGuiColorEditFlags_AlphaPreviewHalf);
 
-            configChanged |= ImGui::DragFloat(
-                "Aim smoothing",
-                &aimGlobals::aimSmooth,
-                0.1f,
-                1.0f,
-                100.0f,
-                "%.1f"
-            );
-            ShowSettingsTooltip(
-                "Response divisor. Lower values react more sharply; the separate speed limit prevents large jumps."
-            );
-
-            configChanged |= ImGui::DragFloat(
-                "Aim speed",
-                &aimGlobals::aimSpeedPixelsPerSecond,
-                25.0f,
-                50.0f,
-                5000.0f,
-                "%.0f px/s"
-            );
-            ShowSettingsTooltip(
-                "Maximum aim movement in screen pixels per second. Lower this to slow the approach without changing calibration."
-            );
-
-            configChanged |= ImGui::DragFloat(
-                "Aim deadzone",
-                &aimGlobals::aimDeadzonePixels,
-                0.25f,
-                0.1f,
-                25.0f,
-                "%.1f px"
-            );
-            ShowSettingsTooltip(
-                "Aim stops correcting when the desired point is inside this radius, allowing a small amount of float."
-            );
+            configChanged |= ImGui::Checkbox("Highlight targeted player", &aimGlobals::highlightTargetedPlayer);
+            ImGui::SameLine();
+            ImGui::SetCursorPosX(renderColourX);
+            ImGui::SetNextItemWidth(90.0f);
+            configChanged |= ImGui::ColorEdit4(
+                "##TargetedPlayerColour",
+                (float*)&aimGlobals::targetedPlayerColour,
+                ImGuiColorEditFlags_NoInputs | ImGuiColorEditFlags_AlphaBar | ImGuiColorEditFlags_AlphaPreviewHalf);
 
             ImGui::Spacing();
             ImGui::SeparatorText("Target Selection");
@@ -775,6 +682,7 @@ void RenderInputDeviceWindow(bool* pOpen, float backgroundAlpha, const std::func
                 IM_ARRAYSIZE(targetModeOptions) - 1
             );
 
+            ImGui::PushItemWidth(270.0f);
             if (ImGui::Combo(
                 "Target mode",
                 &targetModeIndex,
@@ -789,6 +697,7 @@ void RenderInputDeviceWindow(bool* pOpen, float backgroundAlpha, const std::func
 
                 configChanged = true;
             }
+            ImGui::PopItemWidth();
             ShowSettingsTooltip(
                 "FOV selects the target nearest the fireport endpoint. CQB selects the nearest target in world distance."
             );
@@ -817,39 +726,52 @@ void RenderInputDeviceWindow(bool* pOpen, float backgroundAlpha, const std::func
             ShowSettingsTooltip("Chooses a target area by its weight, then aims at the valid bone in that area nearest the fireport. Head includes head and neck; center includes pelvis, spine and arms; lower includes legs and feet.");
             if (aimGlobals::aimWeightedBoneZones && !aimGlobals::aimClosestBoneToFireport)
             {
-                configChanged |= ImGui::SliderInt("Head / Neck weight", &aimGlobals::headZonePercent, 0, 100);
-                configChanged |= ImGui::SliderInt("Center weight", &aimGlobals::centerZonePercent, 0, 100);
-                configChanged |= ImGui::SliderInt("Lower body weight", &aimGlobals::lowerZonePercent, 0, 100);
+                const float weightStartX = ImGui::GetCursorPosX() + 2.0f;
+                const float weightGap = 10.0f;
+                const float weightWidth = (ImGui::GetContentRegionAvail().x - 4.0f - (weightGap * 2.0f)) / 3.0f;
+                const float weightY = ImGui::GetCursorPosY();
+                const auto drawWeight = [&](const char* label, const char* id, int* value, float x)
+                {
+                    ImGui::SetCursorPos(ImVec2(x, weightY));
+                    ImGui::TextDisabled("%s", label);
+                    ImGui::SetCursorPos(ImVec2(x, weightY + ImGui::GetTextLineHeight() + 3.0f));
+                    ImGui::SetNextItemWidth(weightWidth);
+                    return ImGui::SliderInt(id, value, 0, 100, "%d");
+                };
+                configChanged |= drawWeight("Head / Neck", "##HeadWeight", &aimGlobals::headZonePercent, weightStartX);
+                configChanged |= drawWeight("Center", "##CenterWeight", &aimGlobals::centerZonePercent, weightStartX + weightWidth + weightGap);
+                configChanged |= drawWeight("Lower body", "##LowerWeight", &aimGlobals::lowerZonePercent, weightStartX + ((weightWidth + weightGap) * 2.0f));
+                ImGui::SetCursorPosY(weightY + ImGui::GetFrameHeight() + ImGui::GetTextLineHeight() + 8.0f);
             }
 
-            const float boneComboWidth = ImGui::GetContentRegionAvail().x * 0.50f;
-            ImGui::PushItemWidth(boneComboWidth);
-            configChanged |= ShowBoneSelectionBox(aimGlobals::aiBone, "AI target bone");
-            if (aimGlobals::aimClosestBoneToFireport)
             {
-                ImGui::SameLine();
-                configChanged |= ImGui::Checkbox("Ignore Closest##AI", &aimGlobals::aiIgnoreClosestBone);
+                const float boneStartX = ImGui::GetCursorPosX() + 2.0f;
+                const float boneGap = 14.0f;
+                const float boneWidth = (ImGui::GetContentRegionAvail().x - 4.0f - boneGap) / 2.0f;
+                const float boneY = ImGui::GetCursorPosY();
+                const auto drawBone = [&](const char* id, const char* label, boneListIndexes& bone, bool& ignoreClosest, float x)
+                {
+                    ImGui::SetCursorPos(ImVec2(x, boneY));
+                    ImGui::TextDisabled("%s", label);
+                    ImGui::SetCursorPos(ImVec2(x, boneY + ImGui::GetTextLineHeight() + 3.0f));
+                    ImGui::SetNextItemWidth(boneWidth - (aimGlobals::aimClosestBoneToFireport ? 76.0f : 0.0f));
+                    bool changed = ShowBoneSelectionBox(bone, id);
+                    if (aimGlobals::aimClosestBoneToFireport)
+                    {
+                        ImGui::SameLine();
+                        changed |= ImGui::Checkbox((std::string("Ignore##") + id).c_str(), &ignoreClosest);
+                    }
+                    return changed;
+                };
+                configChanged |= drawBone("##AITargetBone", "AI target bone", aimGlobals::aiBone, aimGlobals::aiIgnoreClosestBone, boneStartX);
+                configChanged |= drawBone("##PMCTargetBone", "PMC target bone", aimGlobals::pmcBone, aimGlobals::pmcIgnoreClosestBone, boneStartX + boneWidth + boneGap);
+                ImGui::SetCursorPosY(boneY + ImGui::GetFrameHeight() + ImGui::GetTextLineHeight() + 8.0f);
             }
-            ShowSettingsTooltip(
-                "When Ignore Closest is checked, AI and Scav targets use this selected bone even while Closest Bone is enabled."
-            );
-
-            configChanged |= ShowBoneSelectionBox(aimGlobals::pmcBone, "PMC target bone");
-            if (aimGlobals::aimClosestBoneToFireport)
-            {
-                ImGui::SameLine();
-                configChanged |= ImGui::Checkbox("Ignore Closest##PMC", &aimGlobals::pmcIgnoreClosestBone);
-            }
-            ShowSettingsTooltip(
-                "When Ignore Closest is checked, PMC targets use this selected bone even while Closest Bone is enabled."
-            );
-            ImGui::PopItemWidth();
-
-            ImGui::PopItemWidth();
-            ImGui::EndDisabled();
 
             if (configChanged && onConfigChanged)
                 onConfigChanged();
+
+            ImGui::PopStyleVar(2);
 
         }
 

@@ -2623,6 +2623,8 @@ static void renderMenuSettings()
         {
             if (keyManager::DrawKeyBindingRow(keyGlobals::aimKey, "Aim key"))
                 configManager.SaveConfig();
+            if (keyManager::DrawKeyBindingRow(keyGlobals::toggleAim, "Toggle aim"))
+                configManager.SaveConfig();
             if (keyManager::DrawKeyBindingRow(keyGlobals::toggleFollow, "Toggle follow"))
                 configManager.SaveConfig();
             if (keyManager::DrawKeyBindingRow(keyGlobals::followPlayerInFov, "Follow player in FOV"))

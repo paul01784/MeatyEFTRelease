@@ -912,6 +912,7 @@ void MainGame::keyManagerTask()
 {
     static bool previousFollowKeyState = false;
     static bool previousFollowFovKeyState = false;
+    static bool previousToggleAimKeyState = false;
     static bool previousBattleModeKeyState = false;
     static bool previousRadarMinViewKeyState = false;
 
@@ -921,6 +922,7 @@ void MainGame::keyManagerTask()
         {
             previousFollowKeyState = false;
             previousFollowFovKeyState = false;
+            previousToggleAimKeyState = false;
             previousBattleModeKeyState = false;
             previousRadarMinViewKeyState = false;
             return;
@@ -932,6 +934,7 @@ void MainGame::keyManagerTask()
         {
             previousFollowKeyState = false;
             previousFollowFovKeyState = false;
+            previousToggleAimKeyState = false;
             previousBattleModeKeyState = false;
             previousRadarMinViewKeyState = false;
             return;
@@ -939,12 +942,15 @@ void MainGame::keyManagerTask()
 
         const bool followKeyIsHeld = keyboard->IsKeyDown(static_cast<int>(keyGlobals::toggleFollow));
         const bool followFovKeyIsHeld = keyboard->IsKeyDown(static_cast<int>(keyGlobals::followPlayerInFov));
+        const bool toggleAimKeyIsHeld = keyGlobals::toggleAim != WindowsKey::None &&
+            keyboard->IsKeyDown(static_cast<int>(keyGlobals::toggleAim));
         const bool battleModeKeyIsHeld = keyboard->IsKeyDown(static_cast<int>(keyGlobals::battleMode));
         const bool radarMinViewKeyIsHeld = keyboard->IsKeyDown(static_cast<int>(keyGlobals::toggleRadarMinView));
 
         //the follow key has just been pressed
         const bool followKeyPressed = followKeyIsHeld && !previousFollowKeyState;
         const bool followFovKeyPressed = followFovKeyIsHeld && !previousFollowFovKeyState;
+        const bool toggleAimKeyPressed = toggleAimKeyIsHeld && !previousToggleAimKeyState;
 
         //the battle-mode key has just been pressed
         const bool battleModeKeyPressed = battleModeKeyIsHeld && !previousBattleModeKeyState;
@@ -984,6 +990,15 @@ void MainGame::keyManagerTask()
             }
         }
 
+        if (toggleAimKeyPressed)
+        {
+            aimGlobals::aimEnabled = !aimGlobals::aimEnabled;
+            const bool enabled = aimGlobals::aimEnabled;
+            LOGS.logNotice(
+                enabled ? NoticeColour::GREEN : NoticeColour::RED,
+                std::string("Aim ") + (enabled ? "enabled" : "disabled"));
+        }
+
         if (battleModeKeyPressed)
         {
             SetBattleMode(!battleModeEnabled);
@@ -1003,6 +1018,7 @@ void MainGame::keyManagerTask()
 
         previousFollowKeyState = followKeyIsHeld;
         previousFollowFovKeyState = followFovKeyIsHeld;
+        previousToggleAimKeyState = toggleAimKeyIsHeld;
         previousBattleModeKeyState = battleModeKeyIsHeld;
         previousRadarMinViewKeyState = radarMinViewKeyIsHeld;
     }
@@ -1015,6 +1031,7 @@ void MainGame::keyManagerTask()
         );
 
         previousFollowKeyState = false;
+        previousToggleAimKeyState = false;
         previousBattleModeKeyState = false;
         previousRadarMinViewKeyState = false;
     }
@@ -1025,6 +1042,7 @@ void MainGame::keyManagerTask()
         );
 
         previousFollowKeyState = false;
+        previousToggleAimKeyState = false;
         previousBattleModeKeyState = false;
         previousRadarMinViewKeyState = false;
     }

@@ -7,7 +7,7 @@
 
 
 //define globals
-std::string globals::appVersion =  "1.0.52";
+std::string globals::appVersion =  "1.0.53";
 std::string globals::latestAppVersion = "";
 bool globals::showVersionMismatchWarning = false;
 float globals::appTextScale = 1.f;
@@ -346,6 +346,8 @@ float aimGlobals::aimSmooth = 4.f;
 float aimGlobals::aimSpeedPixelsPerSecond = 1200.f;
 float aimGlobals::aimDeadzonePixels = 2.5f;
 bool aimGlobals::showAimFovRing = true;
+bool aimGlobals::highlightTargetedPlayer = false;
+glm::vec4 aimGlobals::targetedPlayerColour = glm::vec4(1.0f, 0.18f, 0.12f, 1.0f);
 
 
 
@@ -373,6 +375,7 @@ glm::vec4 coloursGlobals::valueLootColour = glm::vec4(1, 1, 1, 1);
 glm::vec4 coloursGlobals::containerColour = glm::vec4(1, 1, 1, 1);
 
 WindowsKey keyGlobals::aimKey = WindowsKey::LeftControl;
+WindowsKey keyGlobals::toggleAim = WindowsKey::None;
 WindowsKey keyGlobals::toggleFollow = WindowsKey::Enter;
 WindowsKey keyGlobals::followPlayerInFov = WindowsKey::F10;
 WindowsKey keyGlobals::battleMode = WindowsKey::F12;

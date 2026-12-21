@@ -833,6 +833,8 @@ void RegisteredPlayers::playerEquipment()
                 }
 
                 slot.wanted = false;
+                slot.wantedColour = glm::vec4(0.0f);
+                slot.hasWantedColour = false;
                 slot.price = 0;
                 slot.equipName.clear();
                 slot.consecutiveEmptyReads = 0;
@@ -886,6 +888,8 @@ void RegisteredPlayers::playerEquipment()
                 continue;
 
             slot.wanted = false;
+            slot.wantedColour = glm::vec4(0.0f);
+            slot.hasWantedColour = false;
             slot.price = 0;
             slot.equipName.clear();
 
@@ -918,6 +922,8 @@ void RegisteredPlayers::playerEquipment()
                         continue;
 
                     slot.wanted = true;
+                    slot.wantedColour = filter.filterColour;
+                    slot.hasWantedColour = true;
                     found = true;
                     break;
                 }
@@ -926,19 +932,21 @@ void RegisteredPlayers::playerEquipment()
                     break;
             }
 
-            if (!slot.wanted)
+            if (!slot.wanted && lootGlobals::enableQuestLoot)
             {
                 for (const auto& questId : questItemIds)
                 {
                     if (questId == id)
                     {
                         slot.wanted = true;
+                        slot.wantedColour = coloursGlobals::questColour;
+                        slot.hasWantedColour = true;
                         break;
                     }
                 }
             }
 
-            if (!slot.wanted)
+            if (!slot.wanted && lootGlobals::enableWishListLoot)
             {
                 for (const auto& wishlistItem :
                     wishListData)
@@ -946,6 +954,8 @@ void RegisteredPlayers::playerEquipment()
                     if (wishlistItem.bsgId == id)
                     {
                         slot.wanted = true;
+                        slot.wantedColour = coloursGlobals::wishListColour;
+                        slot.hasWantedColour = true;
                         break;
                     }
                 }
@@ -953,9 +963,12 @@ void RegisteredPlayers::playerEquipment()
 
             if (!slot.wanted &&
                 lootGlobals::enableValueLoot &&
+                slot.price > 0 &&
                 slot.price >= lootGlobals::valueLootFromEquip)
             {
                 slot.wanted = true;
+                slot.wantedColour = coloursGlobals::valueLootColour;
+                slot.hasWantedColour = true;
             }
         }
 

@@ -38,7 +38,7 @@ long GetLootSelectedPrice(const long marketPrice, const long traderPrice)
     if (lootGlobals::lootValuePriceSource == 1)
         return traderPrice;
 
-    return marketPrice > 0 ? marketPrice : traderPrice;
+    return marketPrice;
 }
 
 long GetLootValueFilterPrice(const LootEntity& lootItem)
@@ -1983,6 +1983,7 @@ void loot::applyWantedState(LootEntity& lootItem, const WantedLookup& lookup) co
             filterColour = lootGlobals::categoryLootColour;
         }
         else if (lootGlobals::enableValueLoot &&
+            GetLootValueFilterPrice(lootItem) > 0 &&
             GetLootValueFilterPrice(lootItem) >= lootGlobals::valueLootFrom)
         {
             lootItem.filterWanted = true;
@@ -2459,6 +2460,7 @@ void loot::scanCorpseEquipment(uint64_t interactive, LootEntity& lootItem, bool 
 
             if (!corpseEq.wanted &&
                 lootGlobals::enableValueLoot &&
+                corpseEq.value > 0 &&
                 corpseEq.value >= lootGlobals::valueLootFromEquip)
             {
                 corpseEq.wanted = true;

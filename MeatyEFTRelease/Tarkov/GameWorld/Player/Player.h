@@ -114,6 +114,8 @@ struct slots
 	std::string equipName;
 	int price;
 	bool wanted;
+	glm::vec4 wantedColour{};
+	bool hasWantedColour{ false };
 	std::uint8_t consecutiveEmptyReads{ 0 };
 
 	bool operator==(const slots&) const = default;

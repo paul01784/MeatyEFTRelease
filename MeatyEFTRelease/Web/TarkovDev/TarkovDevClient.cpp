@@ -15,6 +15,7 @@
 #include <sstream>
 #include <string_view>
 #include <system_error>
+#include <unordered_map>
 
 #include <nlohmann/json.hpp>
 
@@ -600,6 +601,73 @@ namespace {
 
         readOffers("sellToTrader");
         return bestPrice;
+    }
+
+    TraderId ResolveTraderId(const std::string& id) {
+        static const std::unordered_map<std::string, TraderId> traderIds = {
+            { "54cb50c76803fa8b248b4571", TraderId::Prapor },
+            { "54cb57776803fa99248b456e", TraderId::Therapist },
+            { "579dc571d53a0658a154fbec", TraderId::Fence },
+            { "58330581ace78e27b8b10cee", TraderId::Skier },
+            { "5935c25fb3acc3127c3d8cd9", TraderId::Peacekeeper },
+            { "5a7c2eca46aef81a7ca2145d", TraderId::Mechanic },
+            { "5ac3b934156ae10c4430e83c", TraderId::Ragman },
+            { "5c0647fdd443bc2504c2d371", TraderId::Jaeger },
+            { "638f541a29ffd1183d187f57", TraderId::Lightkeeper },
+            { "68fe15910f29ba3fdbba9d54", TraderId::Taran },
+            { "656f0f98d80a697f855d34b1", TraderId::BtrDriver },
+            { "68fe15990f29ba3fdbba9d55", TraderId::RadioStation },
+            { "6617beeaa9cfa777ca915b7c", TraderId::Ref },
+            { "688246518448b05efd61d461", TraderId::MrKerman },
+            { "688246958448b05efd61d462", TraderId::Voevoda },
+            { "69e0d6cc77b63940375b9173", TraderId::Survivor }
+        };
+
+        const auto traderIt = traderIds.find(id);
+        return traderIt != traderIds.end() ? traderIt->second : TraderId::Unknown;
+    }
+
+    const char* GetTraderName(const TraderId traderId) {
+        switch (traderId) {
+        case TraderId::Prapor: return "Prapor";
+        case TraderId::Therapist: return "Therapist";
+        case TraderId::Fence: return "Fence";
+        case TraderId::Skier: return "Skier";
+        case TraderId::Peacekeeper: return "Peacekeeper";
+        case TraderId::Mechanic: return "Mechanic";
+        case TraderId::Ragman: return "Ragman";
+        case TraderId::Jaeger: return "Jaeger";
+        case TraderId::Lightkeeper: return "Lightkeeper";
+        case TraderId::Taran: return "Taran";
+        case TraderId::BtrDriver: return "BTR Driver";
+        case TraderId::RadioStation: return "Radio station";
+        case TraderId::Ref: return "Ref";
+        case TraderId::MrKerman: return "Mr. Kerman";
+        case TraderId::Voevoda: return "Voevoda";
+        case TraderId::Survivor: return "Survivor";
+        default: return "Unknown";
+        }
+    }
+
+    std::vector<TraderOffer> ReadTraderOffers(const json& item, const char* key) {
+        std::vector<TraderOffer> offers;
+        const auto offersIt = item.find(key);
+        if (offersIt == item.end() || !offersIt->is_array())
+            return offers;
+
+        offers.reserve(offersIt->size());
+        for (const auto& offerJson : *offersIt) {
+            if (!offerJson.is_object())
+                continue;
+
+            TraderOffer offer{};
+            offer.data = offerJson;
+            offer.traderIdString = ReadString(offerJson, "trader");
+            offer.traderId = ResolveTraderId(offer.traderIdString);
+            offer.traderName = GetTraderName(offer.traderId);
+            offers.emplace_back(std::move(offer));
+        }
+        return offers;
     }
 
     int CalculateLevel(int experience) {
@@ -1204,8 +1272,32 @@ void TarkovDev::buildItemList() {
 
         item.name = ReadString(itemJson, "name");
         item.shortName = ReadString(itemJson, "shortName");
+        item.normalizedName = ReadString(itemJson, "normalizedName");
+        item.basePrice = ReadLong(itemJson, "basePrice");
+        item.lastLowPrice = ReadLong(itemJson, "lastLowPrice");
+        item.avg24hPrice = ReadLong(itemJson, "avg24hPrice");
+        item.minLevelForFlea = static_cast<int>(ReadLong(itemJson, "minLevelForFlea"));
+        item.marketPrice = item.avg24hPrice;
         item.traderPrice = ReadBestTraderSellPrice(itemJson);
-        item.marketPrice = ReadMarketPrice(itemJson);
+
+        const auto categoriesDataIt = itemJson.find("categories");
+        if (categoriesDataIt != itemJson.end() && categoriesDataIt->is_array())
+            item.categoriesData = *categoriesDataIt;
+
+        const auto buyOffersIt = itemJson.find("buyFromTrader");
+        if (buyOffersIt != itemJson.end() && buyOffersIt->is_array())
+            item.buyFromTrader = *buyOffersIt;
+
+        const auto sellOffersIt = itemJson.find("sellToTrader");
+        if (sellOffersIt != itemJson.end() && sellOffersIt->is_array())
+            item.sellToTrader = *sellOffersIt;
+
+        item.buyTraderOffers = ReadTraderOffers(itemJson, "buyFromTrader");
+        item.sellTraderOffers = ReadTraderOffers(itemJson, "sellToTrader");
+
+        const auto propertiesIt = itemJson.find("properties");
+        if (propertiesIt != itemJson.end())
+            item.properties = *propertiesIt;
 
         const auto categoriesIt = itemJson.find("categories");
         if (categoriesIt != itemJson.end() && categoriesIt->is_array()) {

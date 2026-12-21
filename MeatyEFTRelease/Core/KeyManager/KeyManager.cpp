@@ -13,6 +13,7 @@ namespace
 {
     constexpr WindowsKey PresetKeys[] =
     {
+        WindowsKey::None,
         WindowsKey::Mouse0,
         WindowsKey::Mouse1,
         WindowsKey::Mouse2,
@@ -31,6 +32,7 @@ namespace
     {
         switch (key)
         {
+        case WindowsKey::None: return "Unbound";
         case WindowsKey::LeftControl: return "Left Control";
         case WindowsKey::LeftAlt: return "Left Alt";
         case WindowsKey::LeftShift: return "Left Shift";

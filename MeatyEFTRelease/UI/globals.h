@@ -253,7 +253,11 @@ struct aimGlobals {
     static float aimSpeedPixelsPerSecond;
     static float aimDeadzonePixels;
     static bool showAimFovRing;
+    static bool highlightTargetedPlayer;
+    static glm::vec4 targetedPlayerColour;
 };
+
+std::uint64_t GetActiveAimTargetInstance();
 
 struct coloursGlobals {
     static glm::vec4 playerPMC;
@@ -282,6 +286,7 @@ struct coloursGlobals {
 
 struct keyGlobals {
     static WindowsKey aimKey;
+    static WindowsKey toggleAim;
     static WindowsKey toggleFollow;
     static WindowsKey followPlayerInFov;
     static WindowsKey battleMode;
